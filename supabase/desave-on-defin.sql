@@ -10,9 +10,11 @@
 alter table transactions add column if not exists recurring_id uuid;
 alter table transactions add column if not exists payer  text default 'me' check (payer in ('me','partner'));
 alter table transactions add column if not exists client text default '';
+alter table transactions add column if not exists memo   text default '';   -- extra note from the phone app
 
 -- 2) Categories: explicit ZUS/PIT flag (DeFin currently guesses it from the name)
 alter table categories add column if not exists is_tax boolean default false;
+alter table categories add column if not exists mkey text;   -- DeSave preset key (food, transport…) for categories made by the phone app
 update categories set is_tax = true
  where lower(name) similar to '%(zus|зус|pit|піт|подат)%';
 
@@ -40,6 +42,13 @@ create table if not exists recurring (
 );
 alter table recurring add column if not exists auto_paid boolean default false;
 alter table recurring add column if not exists start_date date;
+-- fields used by the phone app
+alter table recurring add column if not exists next_date    date;            -- next due date (phone "Opłacone" moves it forward)
+alter table recurring add column if not exists every_months int default 1;   -- every 1, 2, 3, 6 months (yearly = cycle 'y')
+alter table recurring add column if not exists remind       int default 2;   -- reminder, days before
+alter table recurring add column if not exists trial        boolean default false;
+alter table recurring add column if not exists mkey         text;            -- DeSave preset (netflix, rent…) for the icon
+alter table recurring add column if not exists asked_for    date;            -- last "Korzystasz?" answer
 create index if not exists idx_rec_user on recurring(user_id);
 
 alter table transactions

@@ -28,7 +28,13 @@ PWA for tracking all recurring household payments (rent, utilities, phone, car i
 - Data: the DeFin Supabase project (`kaiishbdzmpeojnverve`), email + password login (same accounts as DeFin). Tables `categories`, `transactions` (DeFin) + `recurring`, `user_settings` (DeSave) from `supabase/desave-on-defin.sql`.
 - Before that SQL is run, DeFin fixed categories (`is_fixed` + `monthly_amount`, leaf only) are shown as read-only recurring payments; adding payments/subscriptions needs the SQL.
 - Recurring with `auto_paid` (imported DeFin fixed costs) count as paid every month from `start_date` unless a real transaction exists in that category or with that `recurring_id`; DeFin `source='adjust'` rows are hidden in tables and ignored in fixed categories.
-- "Zobacz przykład" = demo data in localStorage `desave-web-demo-v1`. The phone app still keeps its data on the device (localStorage).
+- "Zobacz przykład" = demo data in localStorage `desave-web-demo-v1`.
+
+## Phone sync
+- The phone app (`index.html`) can sign in (Profile → Synchronizacja, or "Mam już konto" on the first onboarding screen); flag `desave-sync-v1` in localStorage. Signed out = old local-only behaviour.
+- Signed in: on open / pull-to-refresh / return to the app (>60 s) it pulls the DB into `S.items` (from `recurring`), `S.expenses` (expense `transactions` without `recurring_id`, not in categories used by a recurring payment), `S.customCats` (DB expense categories without `mkey`) and the partner (`user_settings.partner_name`). `save()` is wrapped: changes are diffed against the last snapshot and pushed (insert / update / delete).
+- Mapping: item `date` ↔ `next_date`, `cycle` months ↔ `cycle` 'y' or `every_months`, `since` ↔ `start_date`, `k` ↔ `mkey`, `askedFor` ↔ `asked_for`; preset categories (food, dom…) become DB categories with `mkey`; expense `name` ↔ `note`, `note` ↔ `memo`; phone rows get `source='mobile'`.
+- "Opłacone" on the phone moves `next_date`; the web treats occurrences before `next_date` as paid and its "Opłać" also moves `next_date`. All recurring payments are `auto_paid` (counted on their date).
 
 ## Next stage (not done)
 Supabase auth (Google + email magic link; Apple when native) with RLS per household, sync, shared list with partner, push reminders.

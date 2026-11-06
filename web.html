@@ -496,10 +496,11 @@ function fromDB(cats,txs,recs,sett){
   const C=cats.map(c=>({id:c.id,name:c.name,emoji:c.icon||(c.type==="income"?"💰":"📦"),color:c.color||"#8A8FA3",type:c.type,parent:c.parent_id||null,fixed:!!c.is_fixed,plan:Number(c.monthly_amount)||0,
     tax:c.is_tax==null?(P.tax[c.id]!=null?P.tax[c.id]:TAX_RE.test(c.name||"")):!!c.is_tax,sort:c.sort||0}));
   const T=txs.map(x=>({id:x.id,date:String(x.occurred_at||"").slice(0,10),type:x.type,amount:Number(x.amount)||0,cat:x.category_id,note:x.note||"",client:x.client||"",
-    source:x.source||"manual",payer:x.payer||"me",rec:x.recurring_id||null,adjust:x.source==="adjust"})).filter(x=>x.date);
+    source:x.source||"manual",payer:x.payer||"me",rec:x.recurring_id||null,adjust:x.source==="adjust",memo:x.memo||""})).filter(x=>x.date);
   const first=T.length?T.reduce((a,x)=>x.date<a?x.date:a,T[0].date).slice(0,8)+"01":iso(TY,TM,1);
   const R=SCHEMA?recs.map(r=>({id:r.id,name:r.name,amount:Number(r.amount)||0,cycle:r.cycle||"m",day:r.day||10,month:r.month==null?0:r.month,type:r.kind||"bill",cat:r.category_id,payer:r.payer||"me",
-      variable:!!r.is_variable,unused:!!r.unused,hist:Array.isArray(r.price_hist)?r.price_hist:[],note:r.note||"",auto:!!r.auto_paid,start:r.start_date||null}))
+      variable:!!r.is_variable,unused:!!r.unused,hist:Array.isArray(r.price_hist)?r.price_hist:[],note:r.note||"",auto:!!r.auto_paid,start:r.start_date||null,
+      every:r.every_months||1,anchor:r.next_date||null,mkey:r.mkey||null,currency:r.currency||"PLN",trial:!!r.trial,askedFor:r.asked_for||null}))
     :deriveRec(C,T,first);
   const name=(USER&&USER.user_metadata&&USER.user_metadata.full_name)||((USER&&USER.email)||"").split("@")[0]||"Ty";
   const partner=SCHEMA?(sett&&sett.partner_name?{name:sett.partner_name}:null):(P.partner?{name:P.partner}:null);
@@ -536,7 +537,10 @@ const W={
       const row={category_id:o.cat||null,type:o.type,amount:o.amount,note:o.note||"",client:o.client||"",occurred_at:o.date};
       if(SCHEMA){row.payer=o.payer||"me";row.recurring_id=o.rec&&!String(o.rec).startsWith("fc:")?o.rec:null}
       if(id){const {error}=await sb.from("transactions").update(row).eq("id",id);if(error)throw error}
-      else{row.source="manual";const {data,error}=await sb.from("transactions").insert(row).select("id").single();if(error)throw error;id=null;o.id=data.id}
+      else{row.source="manual";const {data,error}=await sb.from("transactions").insert(row).select("id").single();if(error)throw error;id=null;o.id=data.id;
+        const r=o.rec&&rec(o.rec);
+        if(SCHEMA&&r&&!r.derived&&(!r.anchor||r.anchor<=o.date)){const N=r.cycle==="y"?12:(r.every||1);const p=ym(o.date);const n=addM(p.y,p.m,N);const na=iso(n.y,n.m,Math.min(r.day||10,dim(n.y,n.m)));
+          const u=await sb.from("recurring").update({next_date:na}).eq("id",r.id);if(!u.error)r.anchor=na}}
     }
     if(id)Object.assign(S.tx.find(x=>x.id===id),o);else S.tx.push(Object.assign({id:o.id||uid("n"),source:MODE==="db"?"manual":"app",client:"",payer:"me"},o));
     save();
@@ -550,8 +554,10 @@ const W={
       if(!SCHEMA)throw new Error(NEED_SQL());
       const row={name:o.name,amount:o.amount,cycle:o.cycle,day:o.day,month:o.cycle==="y"?o.month:null,kind:o.type,category_id:o.cat||null,payer:o.payer||"me",
         is_variable:!!o.variable,unused:!!o.unused,price_hist:o.hist||[],note:o.note||""};
+      const old=id?rec(id):null;
+      if(!old||old.day!==o.day||old.month!==o.month||old.cycle!==o.cycle){if(!old||!(old.every>1)){row.next_date=nextOcc(o);o.anchor=row.next_date}}
       if(id){const {error}=await sb.from("recurring").update(row).eq("id",id);if(error)throw error}
-      else{row.auto_paid=false;row.start_date=todayIso();const {data,error}=await sb.from("recurring").insert(row).select("id").single();if(error)throw error;o.id=data.id;o.auto=false;o.start=row.start_date}
+      else{row.auto_paid=true;row.every_months=1;row.start_date=todayIso();const {data,error}=await sb.from("recurring").insert(row).select("id").single();if(error)throw error;o.id=data.id;o.auto=true;o.start=row.start_date;o.every=1}
     }
     if(id)Object.assign(S.rec.find(x=>x.id===id),o);else S.rec.push(Object.assign({id:o.id||uid("r"),unused:false,hist:[],note:""},o));
     save();
@@ -684,14 +690,16 @@ function stats(y,m,upto){
     tax:sum(exp.filter(x=>top(x.cat).tax||cat(x.cat).tax)),bill:sum(exp.filter(x=>kindOf(x)==="bill")),sub:sum(exp.filter(x=>kindOf(x)==="sub")),vr:sum(exp.filter(x=>kindOf(x)==="var")),n:a.length,list:a};
   o.net=o.incMine-o.tax;o.saldo=o.inc-o.exp;return o;
 }
-function occ(r,y,m){ // occurrence date in month, or null
-  if(r.cycle==="y"&&r.month!==m)return null;
-  return iso(y,m,Math.min(r.day,dim(y,m)));
+function occ(r,y,m){ // occurrence date in month, or null (yearly, every N months anchored on next_date)
+  const N=r.cycle==="y"?12:(r.every||1);
+  if(N>1){let base;if(r.anchor){const a=ym(r.anchor);base=a.y*12+a.m}else base=r.cycle==="y"?(r.month||0):0;const diff=(y*12+m)-base;if(((diff%N)+N)%N!==0)return null}
+  return iso(y,m,Math.min(r.day||10,dim(y,m)));
 }
+function nextOcc(o){const N=o.cycle==="y"?12:(o.every||1);let y=TY,m=o.cycle==="y"?(o.month||0):TM;let d=iso(y,m,Math.min(o.day,dim(y,m)));if(d<todayIso()){const n=addM(y,m,N);d=iso(n.y,n.m,Math.min(o.day,dim(n.y,n.m)))}return d}
 const payMatch=(r,y,m)=>x=>inM(x,y,m)&&x.type==="expense"&&(x.rec===r.id||(r.auto&&x.cat===r.cat&&!x.adjust));
-const paidTx=(r,y,m)=>TX.find(payMatch(r,y,m));
+const paidTx=(r,y,m)=>TX.find(payMatch(r,y,m))||(()=>{const d=occ(r,y,m);return r.anchor&&d&&d<r.anchor?{virtual:true,amount:priceAt(r,d),date:d}:null})();
 const paidReal=(r,y,m)=>S.tx.find(payMatch(r,y,m));
-const monthly=r=>r.cycle==="y"?r.amount/12:r.amount;
+const monthly=r=>r.cycle==="y"?r.amount/12:r.amount/(r.every||1);
 function upcoming(days,filter){
   const out=[];const end=new Date(TODAY);end.setDate(end.getDate()+days);
   for(let k=0;k<2;k++){const {y,m}=addM(TY,TM,k);S.rec.forEach(r=>{if(filter&&!filter(r))return;const d=occ(r,y,m);if(!d)return;const dd=pd(d);
@@ -702,7 +710,7 @@ function dueInMonth(y,m,filter){
   return S.rec.filter(r=>!filter||filter(r)).map(r=>{const d=occ(r,y,m);if(!d)return null;const p=paidTx(r,y,m);return {r,date:d,paid:!!p,amount:p?p.amount:priceAt(r,d)}}).filter(Boolean).sort((a,b)=>a.date<b.date?-1:1);
 }
 function asks(){
-  return upcoming(7,r=>r.type==="sub"&&!r.unused).filter(o=>!o.paid&&!S.asked[o.r.id+":"+o.date]);
+  return upcoming(7,r=>r.type==="sub"&&!r.unused&&!r.trial).filter(o=>!o.paid&&!S.asked[o.r.id+":"+o.date]&&o.r.askedFor!==o.date);
 }
 const savings=()=>sum(S.rec.filter(r=>r.type==="sub"&&r.unused),r=>monthly(r)*12);
 function delta(cur,prev,good){ // good: true when increase is good
@@ -769,8 +777,8 @@ function txTable(list,opts){
     const who=x.payer==="partner"&&S.partner?`<span class="tag mute">${esc(S.partner.name)}</span>`:"";
     return `<tr><td class="n" style="white-space:nowrap;color:var(--ink-2)">${dLabel(x.date)}</td>
     <td><div class="catcell">${emc(c)}<div><b>${esc(p?cn(p)+" · "+cn(c):cn(c))}</b>${x.client?`<span>${esc(x.client)}</span>`:""}</div></div></td>
-    <td style="color:var(--ink-2)">${esc(x.note)} </td>
-    <td><div style="display:flex;gap:6px;flex-wrap:wrap">${kindTag(x)}${x.source==="telegram"?`<span class="tag tg">${ic("bot")}Telegram</span>`:""}${x.virtual?`<span class="tag plan">${t("z planu","з плану")}</span>`:""}${who}</div></td>
+    <td style="color:var(--ink-2)">${esc(x.note)}${x.memo?` <span class="note">· ${esc(x.memo)}</span>`:""}</td>
+    <td><div style="display:flex;gap:6px;flex-wrap:wrap">${kindTag(x)}${x.source==="telegram"?`<span class="tag tg">${ic("bot")}Telegram</span>`:""}${x.source==="mobile"?`<span class="tag mute">${t("telefon","телефон")}</span>`:""}${x.virtual?`<span class="tag plan">${t("z planu","з плану")}</span>`:""}${who}</div></td>
     <td class="r"><span class="amt ${x.type==="income"?"inc":""}">${x.type==="income"?"+":"−"}${zl(x.amount)}</span></td>
     <td class="r" style="width:76px"><div class="rowact"><button class="ib" data-act="edit-tx" data-id="${x.id}" aria-label="${x.virtual?t("Potwierdź kwotę","Підтвердити суму"):t("Edytuj","Редагувати")}">${ic(x.virtual?"check":"edit")}</button>${x.virtual?"":`<button class="ib" data-act="del-tx" data-id="${x.id}" aria-label="${t("Usuń","Видалити")}">${ic("trash")}</button>`}</div></td></tr>`}).join("");
   return `<div class="tw"><table><thead><tr><th>${t("Data","Дата")}</th><th>${t("Kategoria","Категорія")}</th><th>${t("Notatka","Нотатка")}</th><th>${t("Typ","Тип")}</th><th class="r">${t("Kwota","Сума")}</th><th></th></tr></thead><tbody>${rows||`<tr><td colspan="6"><div class="empty">${t("Brak operacji","Немає операцій")}</div></td></tr>`}</tbody></table></div>`;
@@ -1236,8 +1244,8 @@ document.addEventListener("click",e=>{
    case"f-color":F.color=d.v;b.parentNode.querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b));break;
    case"pay":{const r=rec(d.id);const {y,m}=ym(d.date);if(!r||paidReal(r,y,m))return;
      act(()=>W.tx({date:d.date,type:"expense",amount:priceAt(r,d.date),cat:r.cat,rec:r.id,note:r.name,payer:r.payer==="partner"?"partner":"me"}),t("Opłacone: ","Оплачено: ")+r.name);break}
-   case"ask-yes":S.asked[d.id+":"+d.date]="yes";act(()=>W.settings({usage_answers:S.asked}),t("Super, zostaje aktywna","Добре, лишається активною"));break;
-   case"ask-no":{const r=rec(d.id);S.asked[d.id+":"+d.date]="no";act(async()=>{await W.unused(r,true);await W.settings({usage_answers:S.asked})},()=>t("Do oszczędności: ","До заощаджень: ")+zl(monthly(r)*12,0)+t(" rocznie"," на рік"));break}
+   case"ask-yes":{const r=rec(d.id);S.asked[d.id+":"+d.date]="yes";act(async()=>{if(MODE==="db"&&SCHEMA&&r&&!r.derived){await sb.from("recurring").update({asked_for:d.date}).eq("id",r.id)}if(r)r.askedFor=d.date;await W.settings({usage_answers:S.asked})},t("Super, zostaje aktywna","Добре, лишається активною"));break}
+   case"ask-no":{const r=rec(d.id);S.asked[d.id+":"+d.date]="no";act(async()=>{await W.unused(r,true);if(MODE==="db"&&SCHEMA&&!r.derived){await sb.from("recurring").update({asked_for:d.date}).eq("id",r.id)}r.askedFor=d.date;await W.settings({usage_answers:S.asked})},()=>t("Do oszczędności: ","До заощаджень: ")+zl(monthly(r)*12,0)+t(" rocznie"," на рік"));break}
    case"toggle-unused":{const r=rec(d.id);const v=!r.unused;act(()=>W.unused(r,v),v?t("Oznaczono jako nieużywana","Позначено як непотрібну"):t("Znów aktywna","Знову активна"));break}
    case"flow":V.flow=d.v;render();break;
    case"fl-kind":V.fl.kind=d.v;render();break;

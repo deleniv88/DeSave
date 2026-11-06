@@ -1513,7 +1513,7 @@ function keepProfileDraft(sh){ const pr=S.profile, q=s=>sh.querySelector(s); if(
       render(); el.classList.remove("loading"); setTxt("ptr_done");
       setTimeout(()=>{ el.classList.remove("show"); el.style.transform=""; busy=false; },700); };
     const upd=("serviceWorker" in navigator)?navigator.serviceWorker.getRegistration().then(r=>r&&r.update()).catch(()=>{}):Promise.resolve();
-    Promise.all([upd,new Promise(r=>setTimeout(r,650))]).then(finish,finish); });
+    Promise.all([upd,new Promise(r=>setTimeout(r,650)),SYNC.on?SYNC.push().then(()=>SYNC.pull()).catch(()=>{}):null]).then(finish,finish); });
 })();
 
 ["gesturestart","gesturechange","gestureend"].forEach(ev=>document.addEventListener(ev,e=>e.preventDefault(),{passive:false}));
@@ -1521,6 +1521,175 @@ render();
 (function(){ const sp=document.getElementById("splash"); if(!sp) return; const t0=window.__spT0||Date.now(); let done=false;
   const hide=()=>{ if(done) return; done=true; const wait=Math.max(0,(S.onboarded?1600:2300)-(Date.now()-t0)); setTimeout(()=>{ sp.classList.add("out"); setTimeout(()=>sp.remove(),650); },wait); };
   try{ (document.fonts&&document.fonts.ready?document.fonts.ready:Promise.resolve()).then(hide,hide); }catch(e){ hide(); } setTimeout(hide,3000); })();
+/* ---------- account sync (DeFin / DeSave database, same as web.html) ---------- */
+const SYNC=(function(){
+  const URL_="https://kaiishbdzmpeojnverve.supabase.co",KEY_="sb_publishable_rEzAtghOxEwpVROUvSlz7Q_v4YmL7b9",FLAG="desave-sync-v1";
+  const L=(pl,uk,en)=>S.lang==="uk"?uk:S.lang==="en"?(en||pl):pl;
+  const isUUID=v=>/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-/i.test(String(v||""));
+  let sb=null,on=false,user=null,schema=true,snap=null,cats=[],busy=false,again=false,timer=null,lastPull=0,expIds=null;
+  try{on=localStorage.getItem(FLAG)==="1"}catch(e){}
+  function lib(){return new Promise((res,rej)=>{if(window.supabase&&window.supabase.createClient)return res();const s=document.createElement("script");s.src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js";s.onload=()=>res();s.onerror=()=>rej(new Error("offline"));document.head.appendChild(s)})}
+  async function client(){if(!sb){await lib();sb=window.supabase.createClient(URL_,KEY_)}return sb}
+  async function all(table,order){let out=[],from=0;for(;;){const {data,error}=await sb.from(table).select("*").order(order,{ascending:true}).range(from,from+999);if(error)throw error;out=out.concat(data||[]);if(!data||data.length<1000)break;from+=1000}return out}
+  const partnerId=()=>{const m=S.members.find(x=>x.id!=="m1");return m?m.id:"m1"};
+  const payerOf=id=>id&&id!=="m1"?"partner":"me";
+  const dISO=d=>iso(d);
+  function anchorDate(r){ // next occurrence anchor for a recurring row without next_date
+    const x=today(),N=r.cycle==="y"?12:(r.every_months||1),day=r.day||10;
+    if(r.cycle==="y"){const m=r.month==null?x.getMonth():r.month;let d=addMonths(new Date(x.getFullYear(),m,1),0,day);if(d<x)d=addMonths(d,12,day);return dISO(d)}
+    return dISO(addMonths(new Date(x.getFullYear(),x.getMonth(),1),0,day));
+  }
+  function localCat(id){const c=cats.find(z=>z.id===id);return c?(c.mkey||c.id):"inne"}
+  function snapshot(){const m={};S.items.forEach(p=>m["i:"+p.id]=JSON.stringify(p));S.expenses.forEach(e=>m["e:"+e.id]=JSON.stringify(e));
+    return {m,partner:(S.members.find(x=>x.id!=="m1")||{}).name||null}}
+  async function pull(){
+    if(!on||!sb)return;
+    if(busy){again=true;return}
+    busy=true;
+    try{
+      const {data:{session}}=await sb.auth.getSession();if(!session){on=false;try{localStorage.removeItem(FLAG)}catch(e){};return}
+      user=session.user;
+      const [c,tx]=await Promise.all([all("categories","sort"),all("transactions","occurred_at")]);
+      let rec=[];try{rec=await all("recurring","created_at");schema=true}catch(e){schema=false}
+      if(!schema){toast(L("Najpierw uruchom SQL w Supabase (desave-on-defin.sql)","Спершу запусти SQL у Supabase (desave-on-defin.sql)","Run the SQL in Supabase first (desave-on-defin.sql)"));return}
+      let st=null;try{const r=await sb.from("user_settings").select("*").maybeSingle();st=r.data||null}catch(e){}
+      cats=c;const byId={};c.forEach(z=>byId[z.id]=z);
+      S.customCats=c.filter(z=>z.type==="expense"&&!z.mkey).map(z=>({id:z.id,name:z.parent_id&&byId[z.parent_id]?byId[z.parent_id].name+" · "+z.name:z.name,color:z.color||"#8A8FA3",db:true}));
+      S.customCats.forEach(z=>CATS[z.id]=z.color);
+
+      const pname0=st&&st.partner_name;
+      S.members=[{id:"m1",k:"me"}].concat(pname0?[{id:"m2",name:pname0}]:[]);
+      const recCats=new Set(rec.map(r=>r.category_id).filter(Boolean));
+      const ids=[];c.filter(z=>z.type==="expense"&&!z.is_fixed&&!recCats.has(z.id)).forEach(z=>{const k=z.mkey||z.id;if(!ids.includes(k))ids.push(k)});expIds=ids;
+      S.items=rec.filter(r=>r.active!==false).map(r=>{const N=r.cycle==="y"?12:(r.every_months||1);const date=r.next_date||anchorDate(r);
+        const p={id:r.id,name:r.name,cat:localCat(r.category_id),amount:Number(r.amount)||0,currency:r.currency||"PLN",cycle:N,date,since:r.start_date||date,payer:r.payer==="partner"?partnerId():"m1",
+          remind:r.remind==null?2:r.remind,type:r.kind||undefined,hist:Array.isArray(r.price_hist)?r.price_hist:[],note:r.note||""};
+        if(r.mkey)p.k=r.mkey;if(r.unused)p.unused=true;if(r.trial)p.trial=true;if(r.asked_for)p.askedFor=r.asked_for;return p});
+      S.expenses=tx.filter(x=>x.type==="expense"&&x.source!=="adjust"&&!x.recurring_id&&!recCats.has(x.category_id)).map(x=>({id:x.id,name:x.note||catName(localCat(x.category_id)),cat:localCat(x.category_id),
+        amount:Number(x.amount)||0,date:String(x.occurred_at).slice(0,10),payer:x.payer==="partner"?partnerId():"m1",note:x.memo||"",src:x.source||""}));
+      if(user.user_metadata&&user.user_metadata.full_name&&!S.profile.name)S.profile.name=user.user_metadata.full_name;
+      S.demo=false;S.onboarded=true;snap=snapshot();lastPull=Date.now();_save();render();
+    }catch(e){console.error(e);toast(L("Nie udało się pobrać danych","Не вдалося завантажити дані","Could not load data"))}
+    finally{busy=false;if(again){again=false;push()}}
+  }
+  async function catId(local){
+    if(!local)return null;if(isUUID(local))return local;
+    const cc=(S.customCats||[]).find(z=>z.id===local);
+    let row=cc?null:cats.find(z=>z.mkey===local);
+    if(row)return row.id;
+    const ins={user_id:user.id,name:cc?cc.name:catName(local),icon:"",color:(cc&&cc.color)||CATS[local]||"#8A8FA3",type:"expense",is_fixed:false,monthly_amount:0,sort:800};
+    if(!cc)ins.mkey=local;
+    const {data,error}=await sb.from("categories").insert(ins).select("*").single();if(error)throw error;cats.push(data);
+    if(cc){const old=cc.id;cc.id=data.id;cc.db=true;CATS[data.id]=cc.color;S.items.forEach(p=>{if(p.cat===old)p.cat=data.id});S.expenses.forEach(e=>{if(e.cat===old)e.cat=data.id});if(expIds)expIds.push(data.id)}
+    return data.id;
+  }
+  async function itemRow(p){const d=parse(p.date),N=Number(p.cycle)||1;
+    return {name:pname(p),amount:Number(p.amount)||0,currency:p.currency||"PLN",cycle:N===12?"y":"m",every_months:N===12?1:N,day:d.getDate(),month:N===12?d.getMonth():null,kind:ptype(p),
+      category_id:await catId(p.cat),payer:payerOf(p.payer),unused:!!p.unused,trial:!!p.trial,remind:p.remind==null?2:p.remind,price_hist:p.hist||[],note:p.note||"",mkey:p.k||null,
+      next_date:p.date,start_date:p.since||p.date,asked_for:p.askedFor||null,auto_paid:true,active:true}}
+  async function expRow(e){return {type:"expense",amount:Number(e.amount)||0,category_id:await catId(e.cat),note:e.name||"",memo:e.note||"",occurred_at:e.date,payer:payerOf(e.payer)}}
+  async function push(){
+    if(!on||!sb||!snap||!schema)return;
+    if(busy){again=true;return}
+    busy=true;
+    try{
+      for(const p of S.items.slice()){if(p.ex)continue;const k="i:"+p.id,cur=JSON.stringify(p);if(snap.m[k]===cur)continue;const row=await itemRow(p);
+        if(!isUUID(p.id)){const {data,error}=await sb.from("recurring").insert(row).select("id").single();if(error)throw error;p.id=data.id}
+        else{const {error}=await sb.from("recurring").update(row).eq("id",p.id);if(error)throw error}}
+      for(const e of S.expenses.slice()){if(e.ex)continue;const k="e:"+e.id,cur=JSON.stringify(e);if(snap.m[k]===cur)continue;const row=await expRow(e);
+        if(!isUUID(e.id)){row.source="mobile";const {data,error}=await sb.from("transactions").insert(row).select("id").single();if(error)throw error;e.id=data.id}
+        else{const {error}=await sb.from("transactions").update(row).eq("id",e.id);if(error)throw error}}
+      for(const k of Object.keys(snap.m)){const id=k.slice(2);if(!isUUID(id))continue;
+        if(k[0]==="i"&&!S.items.some(p=>p.id===id)){const {error}=await sb.from("recurring").delete().eq("id",id);if(error)throw error}
+        if(k[0]==="e"&&!S.expenses.some(x=>x.id===id)){const {error}=await sb.from("transactions").delete().eq("id",id);if(error)throw error}}
+      const partner=(S.members.find(x=>x.id!=="m1")||{}).name||null;
+      if(partner!==snap.partner){const {error}=await sb.from("user_settings").upsert({user_id:user.id,partner_name:partner,updated_at:new Date().toISOString()});if(error)throw error}
+      snap=snapshot();_save();
+    }catch(e){console.error(e);toast(L("Nie udało się zapisać na koncie — spróbuję ponownie","Не вдалося зберегти в акаунті — спробую ще раз","Could not save to your account — will retry"));setTimeout(schedule,8000)}
+    finally{busy=false;if(again){again=false;push()}}
+  }
+  function schedule(){if(!on)return;clearTimeout(timer);timer=setTimeout(push,500)}
+  async function login(email,pass,mode,name,upload){
+    await client();
+    let res;
+    if(mode==="signup"){res=await sb.auth.signUp({email,password:pass,options:{data:{full_name:name||""},emailRedirectTo:location.origin+"/"}});if(res.error)throw res.error;if(!res.data.session)return "confirm"}
+    else{res=await sb.auth.signInWithPassword({email,password:pass});if(res.error)throw res.error}
+    const keep=upload?{items:S.items.filter(p=>!p.ex),expenses:S.expenses.filter(e=>!e.ex),cats:(S.customCats||[]).filter(c=>!c.db),members:S.members.slice()}:null;
+    on=true;try{localStorage.setItem(FLAG,"1")}catch(e){}
+    await pull();
+    if(keep&&schema){
+      keep.cats.forEach(c=>{if(!S.customCats.some(z=>z.id===c.id))S.customCats.push(c)});
+      const pid=partnerId();
+      keep.items.forEach(p=>{p.id=uid("p");p.payer=p.payer==="m1"?"m1":pid;S.items.push(p)});
+      keep.expenses.forEach(e=>{e.id=uid("e");e.payer=e.payer==="m1"?"m1":pid;S.expenses.push(e)});
+      if(S.members.length<2&&keep.members.length>1)S.members.push({id:"m2",name:keep.members[1].name||""});
+      _save();render();await push();
+    }
+    track("account_sync_on",{upload:!!keep});
+    return "ok";
+  }
+  async function logout(){try{await client();await sb.auth.signOut()}catch(e){}on=false;snap=null;expIds=null;try{localStorage.removeItem(FLAG)}catch(e){};track("account_sync_off")}
+  async function boot(){
+    if(!on)return;
+    try{await client();await pull()}catch(e){console.error(e)}
+    document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&on&&Date.now()-lastPull>60000)pull()});
+  }
+  return {get on(){return on},get email(){return user&&user.email},get expIds(){return expIds},pull,push,schedule,login,logout,boot,L};
+})();
+const _save=save;
+save=function(){_save();if(SYNC.on)SYNC.schedule()};
+const _expCats=expCats;
+expCats=function(){if(SYNC.on&&SYNC.expIds&&SYNC.expIds.length)return SYNC.expIds.slice();return _expCats()};
+function openAccount(){
+  const L=SYNC.L;
+  const own=S.items.filter(p=>!p.ex).length+S.expenses.filter(e=>!e.ex).length;
+  let mode="signin";
+  const draw=()=>{openSheet(`<h3>${mode==="signup"?L("Załóż konto","Створи акаунт","Create account"):L("Zaloguj się","Увійди","Sign in")}</h3>
+    <p class="hint" style="margin:0 0 12px">${L("Te same dane na telefonie, komputerze i w bocie Telegram. Konto DeFin też działa.","Ті самі дані на телефоні, комп'ютері й у Telegram-боті. Акаунт DeFin теж підходить.","The same data on your phone, computer and Telegram bot. DeFin accounts work too.")}</p>
+    <form id="acForm" novalidate style="display:grid;gap:12px">
+      ${mode==="signup"?`<div class="field"><label for="ac-name">${L("Imię","Ім'я","Name")}</label><input id="ac-name" autocomplete="name" value="${esc(S.profile.name||"")}"></div>`:""}
+      <div class="field"><label for="ac-email">Email</label><input id="ac-email" type="email" inputmode="email" autocomplete="email"></div>
+      <div class="field"><label for="ac-pass">${L("Hasło","Пароль","Password")}</label><input id="ac-pass" type="password" autocomplete="${mode==="signup"?"new-password":"current-password"}"></div>
+      ${own?`<label class="setrow" style="padding:0"><div><b>${L("Dodaj dane z telefonu","Додати дані з телефона","Add data from this phone")}</b><p>${L(`${own} pozycji trafi na konto`,`${own} записів потраплять в акаунт`,`${own} entries will be added to the account`)}</p></div><span class="switch"><input type="checkbox" id="ac-up" checked aria-label="upload"><span></span></span></label>`:""}
+      <p class="hint" id="acMsg" role="status" style="margin:0;color:var(--crit)"></p>
+      <button class="btn primary" type="submit" id="acGo">${mode==="signup"?L("Załóż konto","Зареєструватися","Sign up"):L("Zaloguj","Увійти","Sign in")}</button>
+      <button class="btn soft" type="button" id="acSwap">${mode==="signup"?L("Mam konto — zaloguj","Маю акаунт — увійти","I have an account"):L("Nie mam konta — załóż","Немає акаунта — створити","Create an account")}</button>
+    </form>`);
+    const sh=root.querySelector(".sheet");
+    sh.querySelector("#acSwap").addEventListener("click",()=>{mode=mode==="signup"?"signin":"signup";draw()});
+    sh.querySelector("#acForm").addEventListener("submit",async ev=>{ev.preventDefault();const msg=sh.querySelector("#acMsg"),go=sh.querySelector("#acGo");
+      const email=sh.querySelector("#ac-email").value.trim(),pass=sh.querySelector("#ac-pass").value;
+      if(!email||pass.length<6){msg.textContent=L("Podaj email i hasło (min. 6 znaków)","Вкажи email і пароль (мін. 6 символів)","Enter email and password (min. 6 characters)");return}
+      go.disabled=true;msg.textContent="";
+      try{const r=await SYNC.login(email,pass,mode,sh.querySelector("#ac-name")&&sh.querySelector("#ac-name").value.trim(),!!(sh.querySelector("#ac-up")&&sh.querySelector("#ac-up").checked));
+        if(r==="confirm"){msg.style.color="var(--good)";msg.textContent=L("Sprawdź skrzynkę i potwierdź email, potem zaloguj się","Перевір пошту й підтвердь email, потім увійди","Check your inbox to confirm, then sign in")}
+        else{closeSheet();const ob=document.getElementById("onb");if(ob){ob.remove();document.body.classList.remove("onb");tab="home";render()}toast(L("Połączono z kontem","Підключено до акаунта","Connected to your account"))}}
+      catch(e){msg.textContent=(e&&e.message)||String(e)}finally{go.disabled=false}});
+  };
+  draw();
+}
+const _openProfile=openProfile;
+openProfile=function(scroll){
+  _openProfile(scroll);
+  const L=SYNC.L,sh=root.querySelector(".sheet");if(!sh)return;
+  const box=document.createElement("section");box.className="card glass";box.style.cssText="padding-block:4px;margin-bottom:6px";
+  box.innerHTML=SYNC.on?`<div class="setrow"><div><b>${L("Konto połączone","Акаунт підключено","Account connected")}</b><p>${esc(SYNC.email||"")} · ${L("dane jak na komputerze i w bocie","дані як на комп'ютері й у боті","same data as web and bot")}</p></div><button type="button" class="btn soft small" id="acSync">${L("Odśwież","Оновити","Refresh")}</button></div>
+      <div class="setrow"><div><b>${L("Wyloguj","Вийти","Sign out")}</b><p>${L("Dane zostaną na telefonie, bez synchronizacji","Дані лишаться на телефоні, без синхронізації","Data stays on this phone, without sync")}</p></div><button type="button" class="btn danger small" id="acOut">${L("Wyloguj","Вийти","Sign out")}</button></div>`
+    :`<div class="setrow"><div><b>${L("Synchronizacja","Синхронізація","Sync")}</b><p>${L("Zaloguj się, aby mieć te same dane na telefonie, komputerze i w bocie","Увійди, щоб мати ті самі дані на телефоні, комп'ютері й у боті","Sign in to keep the same data on phone, computer and bot")}</p></div><button type="button" class="btn primary small" id="acIn">${L("Zaloguj","Увійти","Sign in")}</button></div>`;
+  const h=sh.querySelector("h3");if(h)h.insertAdjacentElement("afterend",box);
+  const b1=box.querySelector("#acIn");if(b1)b1.addEventListener("click",openAccount);
+  const b2=box.querySelector("#acSync");if(b2)b2.addEventListener("click",async()=>{await SYNC.push();await SYNC.pull();toast(L("Dane aktualne","Дані актуальні","Up to date"))});
+  const b3=box.querySelector("#acOut");if(b3)b3.addEventListener("click",async()=>{await SYNC.logout();closeSheet();render();toast(L("Wylogowano","Ви вийшли","Signed out"))});
+};
+const _renderOnb=renderOnb;
+renderOnb=function(){_renderOnb();
+  if(obStep!==0)return;const body=document.querySelector("#onb .ob-body");if(!body||body.querySelector("#obAcc"))return;
+  const L=SYNC.L;const b=document.createElement("button");b.type="button";b.id="obAcc";b.className="btn soft";b.style.cssText="width:100%;margin-top:10px";
+  b.textContent=L("Mam już konto — zaloguj się","Вже маю акаунт — увійти","I have an account — sign in");b.addEventListener("click",openAccount);body.appendChild(b)};
+(function(){const st=document.createElement("style");st.textContent="body.onb .scrim{z-index:70}body.onb .sheet{z-index:71}";document.head.appendChild(st)})();
+if(!S.onboarded&&document.getElementById("onb"))renderOnb();
+SYNC.boot();
+
 track("app_opened",{standalone:isStandalone(),platform:platform(),onboarded:!!S.onboarded,items:S.items.length,expenses:S.expenses.length,demo:!!S.demo,variant:VARIANT});
 })();
 </script>

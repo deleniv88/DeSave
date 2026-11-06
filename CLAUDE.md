@@ -23,6 +23,13 @@ PWA for tracking all recurring household payments (rent, utilities, phone, car i
 - Splash: animated brand mark, no progress bars.
 - Mobile rules: inputs ≥16px (no iOS zoom), no horizontal scroll, `overscroll-behavior:none`, body margin 0, status-bar scrim in standalone mode.
 
+## Web version (desktop)
+- `web.html`: separate desktop app (sidebar layout like DeFin, DeSave style). `index.html` redirects screens ≥1024px with a fine pointer to `/web.html` (not in standalone PWA); `?m=1` keeps the mobile app (saved in `desave-prefer-mobile`), `?web=1` clears it.
+- Data: the DeFin Supabase project (`kaiishbdzmpeojnverve`), email + password login (same accounts as DeFin). Tables `categories`, `transactions` (DeFin) + `recurring`, `user_settings` (DeSave) from `supabase/desave-on-defin.sql`.
+- Before that SQL is run, DeFin fixed categories (`is_fixed` + `monthly_amount`, leaf only) are shown as read-only recurring payments; adding payments/subscriptions needs the SQL.
+- Recurring with `auto_paid` (imported DeFin fixed costs) count as paid every month from `start_date` unless a real transaction exists in that category or with that `recurring_id`; DeFin `source='adjust'` rows are hidden in tables and ignored in fixed categories.
+- "Zobacz przykład" = demo data in localStorage `desave-web-demo-v1`. The phone app still keeps its data on the device (localStorage).
+
 ## Next stage (not done)
 Supabase auth (Google + email magic link; Apple when native) with RLS per household, sync, shared list with partner, push reminders.
 

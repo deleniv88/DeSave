@@ -522,11 +522,11 @@ function rebuild(){ // TX = real rows + planned charges of DeFin fixed categorie
     if(!r.auto)return;const st=ym(r.start||S.first||iso(TY,TM,1));
     for(let k=0;k<600;k++){const p=addM(st.y,st.m,k);if(p.y>TY||(p.y===TY&&p.m>TM))break;
       const d=occ(r,p.y,p.m);if(!d||d>ti)continue;
-      if(real.some(x=>!x.adjust&&inM(x,p.y,p.m)&&(x.rec===r.id||x.cat===r.cat)))continue;
+      if(real.some(x=>!x.adjust&&inM(x,p.y,p.m)&&(x.rec===r.id||(!x.rec&&x.cat===r.cat&&fixedCat(r.cat)))))continue;
       v.push({id:"v:"+r.id+":"+d,date:d,type:"expense",amount:priceAt(r,d),cat:r.cat,rec:r.id,note:r.name,payer:r.payer==="partner"?"partner":"me",source:"plan",client:"",virtual:true})}
   });
   TX=real.concat(v);
-  AUTO_BY_CAT={};S.rec.forEach(r=>{if(r.auto)AUTO_BY_CAT[r.cat]=r});
+  AUTO_BY_CAT={};S.rec.forEach(r=>{if(r.auto&&fixedCat(r.cat))AUTO_BY_CAT[r.cat]=r});
 }
 let AUTO_BY_CAT={};
 
@@ -697,7 +697,9 @@ function occ(r,y,m){ // occurrence date in month, or null (yearly, every N month
   return iso(y,m,Math.min(r.day||10,dim(y,m)));
 }
 function nextOcc(o){const N=o.cycle==="y"?12:(o.every||1);let y=TY,m=o.cycle==="y"?(o.month||0):TM;let d=iso(y,m,Math.min(o.day,dim(y,m)));if(d<todayIso()){const n=addM(y,m,N);d=iso(n.y,n.m,Math.min(o.day,dim(n.y,n.m)))}return d}
-const payMatch=(r,y,m)=>x=>inM(x,y,m)&&x.type==="expense"&&(x.rec===r.id||(r.auto&&x.cat===r.cat&&!x.adjust));
+const isFixedCat=id=>{const c=S.cats.find(x=>x.id===id);return !!(c&&c.fixed)};
+// a payment is matched by category only for DeFin fixed categories (one cost per category); otherwise only by recurring_id
+const payMatch=(r,y,m)=>x=>inM(x,y,m)&&x.type==="expense"&&(x.rec===r.id||(r.auto&&!x.rec&&x.cat===r.cat&&!x.adjust&&isFixedCat(r.cat)));
 const paidTx=(r,y,m)=>TX.find(payMatch(r,y,m))||(()=>{const d=occ(r,y,m);return r.anchor&&d&&d<r.anchor?{virtual:true,amount:priceAt(r,d),date:d}:null})();
 const paidReal=(r,y,m)=>S.tx.find(payMatch(r,y,m));
 const monthly=r=>r.cycle==="y"?r.amount/12:r.amount/(r.every||1);

@@ -1559,7 +1559,7 @@ const SYNC=(function(){
 
       const pname0=st&&st.partner_name;
       S.members=[{id:"m1",k:"me"}].concat(pname0?[{id:"m2",name:pname0}]:[]);
-      const recCats=new Set(rec.map(r=>r.category_id).filter(Boolean));
+      const fixedIds=new Set(c.filter(z=>z.is_fixed).map(z=>z.id));const recCats=new Set(rec.map(r=>r.category_id).filter(id=>id&&fixedIds.has(id)));
       const ids=[];c.filter(z=>z.type==="expense"&&!z.is_fixed&&!recCats.has(z.id)).forEach(z=>{const k=z.mkey||z.id;if(!ids.includes(k))ids.push(k)});expIds=ids;
       S.items=rec.filter(r=>r.active!==false).map(r=>{const N=r.cycle==="y"?12:(r.every_months||1);const date=r.next_date||anchorDate(r);
         const p={id:r.id,name:r.name,cat:localCat(r.category_id),amount:Number(r.amount)||0,currency:r.currency||"PLN",cycle:N,date,since:r.start_date||date,payer:r.payer==="partner"?partnerId():"m1",

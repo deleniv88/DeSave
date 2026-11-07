@@ -968,10 +968,10 @@ function pIncome(){
   const bc=byCat(inc,true);const pbc=byCat(ps.list.filter(x=>x.type==="income"),true);
   const yearInc=TX.filter(x=>x.type==="income"&&+x.date.slice(0,4)===y&&x.client&&x.payer!=="partner");const cl={};yearInc.forEach(x=>cl[x.client]=(cl[x.client]||0)+x.amount);
   const clients=Object.entries(cl).sort((a,b)=>b[1]-a[1]);const clTot=sum(clients,x=>x[1]);
-  const fi=filterList(inc,V.fi);
+  const fi=filterList(inc,V.fi).filter(x=>!V.fi.who||V.fi.who==="all"||(V.fi.who==="partner")===(x.payer==="partner"));
   return `<div class="grid">
    ${kpi(t("Dochody w miesiącu","Доходи за місяць"),money(s.inc),delta(s.inc,ps.inc,true)+" "+t("vs poprzedni","vs минулий"),"income","g")}
-   ${kpi(t("Mój dochód","Мій дохід"),money(s.incMine),Math.round(s.incMine/Math.max(s.inc,1)*100)+"% "+t("dochodu domu","доходу родини"),"user","g")}
+   ${S.partner?kpi(t("Mój dochód","Мій дохід"),money(s.incMine),`${esc(S.partner.name)}: <b style="color:var(--ink)">${zl(s.incPartner,0)}</b> · ${Math.round(s.incMine/Math.max(s.inc,1)*100)}% ${t("moje","мої")}`,"user","g"):kpi(t("Mój dochód","Мій дохід"),money(s.incMine),Math.round(s.incMine/Math.max(s.inc,1)*100)+"% "+t("dochodu domu","доходу родини"),"user","g")}
    ${kpi("ZUS / PIT",money(s.tax),t("liczone z kategorii „ZUS / PIT”","рахується з категорії «ZUS / PIT»"),"tag","c")}
    ${kpi(t("Czysty mój dochód","Чистий мій дохід"),money(s.net),t("mój dochód − ZUS/PIT","мій дохід − ZUS/PIT"),"wallet","v")}
    <div class="card c8"><div class="ch"><div class="grow"><h3>${t("Dochody po miesiącach","Доходи по місяцях")}</h3><div class="sub">${t("ostatnie 12 miesięcy","останні 12 місяців")}</div></div>
@@ -983,6 +983,7 @@ function pIncome(){
    <div class="card c12"><div class="ch"><div class="grow"><h3>${t("Wpływy","Надходження")}</h3><div class="sub">${cap(MON[LANG][m])} ${y}</div></div>
      <div class="filters"><label class="search">${ic("search")}<input data-f="fi.q" value="${esc(V.fi.q)}" placeholder="${t("Szukaj klienta…","Пошук клієнта…")}" aria-label="${t("Szukaj","Пошук")}"></label>
      <select class="inp" data-f="fi.cat" aria-label="${t("Kategoria","Категорія")}">${catOptions("income",V.fi.cat,true)}</select>
+     ${S.partner?`<div class="seg">${[["all",t("Wszystkie","Усі")],["me",t("Moje","Мої")],["partner",esc(S.partner.name)]].map(([k,l])=>`<button class="${(V.fi.who||"all")===k?"on":""}" data-act="fi-who" data-v="${k}">${l}</button>`).join("")}</div>`:""}
      <button class="btn sm pri" data-act="add" data-k="income">${ic("plus")}${t("Dodaj dochód","Додати дохід")}</button></div></div>
      ${txTable(fi)}<div class="tfoot"><span>${fi.length} ${t("wpływów","надходжень")}</span><span>${t("Razem","Разом")}: <b style="color:var(--good)">+${zl(sum(fi))}</b></span></div></div>
   </div>`;
@@ -1132,11 +1133,11 @@ function pSettings(){
    <div class="card c6"><h3>${t("Profil","Профіль")}</h3>
      <div class="fld" style="margin-top:12px"><label for="meName">${t("Imię","Ім'я")}</label><input id="meName" data-name="1" value="${esc(S.me.name)}"></div>
      <h3 style="margin-top:22px">${t("Rodzina","Родина")}</h3><div class="sub">${t("Wspólne płatności i dochody partnera","Спільні платежі й доходи партнера")}</div>
-     ${S.partner?`<div class="li" style="margin-top:6px"><span class="ava">${esc(S.partner.name.charAt(0))}</span><div class="tx"><b>${esc(S.partner.name)}</b><span>${t("partner · dochody oznaczone „Kto: partner”","партнер · доходи з позначкою «Хто: партнер»")}</span></div><button class="btn sm crit" data-act="rm-partner">${t("Usuń","Видалити")}</button></div>`
+     ${S.partner?`<div class="li" style="margin-top:6px"><span class="ava">${esc(S.partner.name.charAt(0))}</span><div class="tx"><b>${esc(S.partner.name)}</b><span>${t("partner · dochody z jego imieniem w kategorii, kliencie lub notatce są widoczne w Dochodach osobno","партнер · доходи з цим іменем у категорії, клієнті чи нотатці видно в «Доходах» окремо")}</span></div><button class="btn sm crit" data-act="rm-partner">${t("Usuń","Видалити")}</button></div>`
       :`<div class="row2" style="margin-top:10px"><div class="fld"><input id="pName" placeholder="${t("Imię partnera","Ім'я партнера")}" aria-label="${t("Imię partnera","Ім'я партнера")}"></div><button class="btn" data-act="add-partner">${ic("plus")}${t("Dodaj","Додати")}</button></div>`}
      <h3 style="margin-top:22px">${t("Język","Мова")}</h3>
      <div class="seg" style="margin-top:8px">${[["pl","Polski"],["uk","Українська"]].map(([k,l])=>`<button class="${LANG===k?"on":""}" data-act="lang" data-v="${k}">${l}</button>`).join("")}</div>
-     <p class="note" style="margin-top:16px"><a href="/?m=1" data-act="to-mobile">${t("Otwórz wersję mobilną","Відкрити мобільну версію")}</a> · ${t("na telefonie dane są na razie tylko na urządzeniu","на телефоні дані поки що лише на пристрої")}</p></div>
+     <p class="note" style="margin-top:16px"><a href="/?m=1" data-act="to-mobile">${t("Otwórz wersję mobilną","Відкрити мобільну версію")}</a> · ${t("na telefonie zaloguj się w Profilu, aby mieć te same dane","на телефоні увійди в «Профілі», щоб мати ті самі дані")}</p></div>
    <div class="card c6"><h3>${t("Podatki","Податки")}</h3><div class="sub">${t("Które kategorie odejmować w „Czystym dochodzie”","Які категорії віднімати в «Чистому доході»")}</div>
      ${S.cats.filter(c=>c.type==="expense"&&!c.parent).map(c=>`<label class="check"><input type="checkbox" data-act="tax-cat" data-id="${c.id}" ${c.tax?"checked":""}> ${esc(c.emoji)} ${esc(cn(c))}</label>`).join("")||`<div class="empty">—</div>`}</div>
    <div class="card c6"><h3>${t("Kopia zapasowa","Резервна копія")}</h3><div class="sub">${t("Wszystkie dane jako JSON do schowka","Усі дані як JSON у буфер обміну")}</div>
@@ -1286,6 +1287,7 @@ document.addEventListener("click",e=>{
    case"toggle-unused":{const r=rec(d.id);const v=!r.unused;act(()=>W.unused(r,v),v?t("Oznaczono jako nieużywana","Позначено як непотрібну"):t("Znów aktywna","Знову активна"));break}
    case"flow":V.flow=d.v;render();break;
    case"fl-kind":V.fl.kind=d.v;render();break;
+   case"fi-who":V.fi.who=d.v;render();break;
    case"fl-cat":V.fl.cat=V.fl.cat===d.id?"":d.id;V.fl.kind="all";render();{const o=$("#ops");o&&o.scrollIntoView({behavior:"smooth",block:"start"})}break;
    case"an-mode":V.an.mode=d.v;render();break;
    case"an-per":V.an.per=d.v;V.an.y=V.y;render();break;

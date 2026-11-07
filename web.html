@@ -514,6 +514,22 @@ function deriveRec(C,T,first){ // before the SQL: DeFin fixed categories shown a
     return {id:"fc:"+c.id,name:nm,amount:c.plan,cycle:"m",day:last?+last.date.slice(8,10):10,month:0,type:SUB_RE.test(nm)?"sub":"bill",cat:c.id,payer:"me",variable:false,
       unused:!!P.unused["fc:"+c.id],hist:[],note:"",auto:true,start:first,derived:true}});
 }
+// incomes of the partner: payer='partner', or (like DeFin) the partner's name in category, client or note
+const TR={a:"а",b:"б",v:"в",g:"г",d:"д",e:"е",z:"з",i:"і",y:"и",k:"к",l:"л",m:"м",n:"н",o:"о",p:"п",r:"р",s:"с",t:"т",u:"у",f:"ф",h:"х",c:"ц",w:"в",j:"й"};
+function partnerStems(){
+  if(!S.partner||!S.partner.name)return[];const n=S.partner.name.trim().toLowerCase();if(n.length<3)return[n];
+  const st=n.slice(0,4);const out=new Set([st]);
+  const toCyr=[...st].map(ch=>TR[ch]||ch).join("");out.add(toCyr);
+  const rev={};Object.entries(TR).forEach(([l,c])=>{if(!rev[c])rev[c]=l});out.add([...st].map(ch=>rev[ch]||ch).join(""));
+  return [...out];
+}
+function markPartnerIncome(list){
+  const stems=partnerStems();
+  list.forEach(x=>{if(x.type!=="income")return;if(x.inferred){x.payer="me";x.inferred=false}
+    if(!stems.length||x.payer==="partner")return;const c=cat(x.cat),p=c.parent?cat(c.parent):null;
+    const hay=[cn(c),p?cn(p):"",x.client,x.note].join(" ").toLowerCase();
+    if(stems.some(st=>hay.includes(st))){x.payer="partner";x.inferred=true}});
+}
 function rebuild(){ // TX = real rows + planned charges of DeFin fixed categories (DeFin counts them every month)
   const fixedCat=id=>{const c=S.cats.find(x=>x.id===id);return !!(c&&c.fixed)};
   const real=S.tx.filter(x=>!(x.adjust&&fixedCat(x.cat)));
@@ -525,6 +541,7 @@ function rebuild(){ // TX = real rows + planned charges of DeFin fixed categorie
       if(real.some(x=>!x.adjust&&inM(x,p.y,p.m)&&(x.rec===r.id||(!x.rec&&x.cat===r.cat&&fixedCat(r.cat)))))continue;
       v.push({id:"v:"+r.id+":"+d,date:d,type:"expense",amount:priceAt(r,d),cat:r.cat,rec:r.id,note:r.name,payer:r.payer==="partner"?"partner":"me",source:"plan",client:"",virtual:true})}
   });
+  markPartnerIncome(real);
   TX=real.concat(v);
   AUTO_BY_CAT={};S.rec.forEach(r=>{if(r.auto&&fixedCat(r.cat))AUTO_BY_CAT[r.cat]=r});
 }
@@ -949,7 +966,7 @@ function pIncome(){
   const inc=s.list.filter(x=>x.type==="income").sort((a,b)=>a.date<b.date?1:-1);
   const l12=last12(y,m,(yy,mm)=>stats(yy,mm));
   const bc=byCat(inc,true);const pbc=byCat(ps.list.filter(x=>x.type==="income"),true);
-  const yearInc=TX.filter(x=>x.type==="income"&&+x.date.slice(0,4)===y&&x.client);const cl={};yearInc.forEach(x=>cl[x.client]=(cl[x.client]||0)+x.amount);
+  const yearInc=TX.filter(x=>x.type==="income"&&+x.date.slice(0,4)===y&&x.client&&x.payer!=="partner");const cl={};yearInc.forEach(x=>cl[x.client]=(cl[x.client]||0)+x.amount);
   const clients=Object.entries(cl).sort((a,b)=>b[1]-a[1]);const clTot=sum(clients,x=>x[1]);
   const fi=filterList(inc,V.fi);
   return `<div class="grid">
@@ -961,7 +978,7 @@ function pIncome(){
      <div class="legend"><span><i style="background:var(--c-inc)"></i>${t("Mój","Мій")}</span>${S.partner?`<span><i style="background:var(--c-inc-2)"></i>${esc(S.partner.name)}</span>`:""}</div></div>
      ${bars(l12.map(p=>cap(MS[LANG][p.m])),[{color:"var(--c-inc)",vals:l12.map(p=>p.v.incMine)},{color:"var(--c-inc-2)",vals:l12.map(p=>p.v.incPartner)}],11,"bar-month")}</div>
    <div class="card c4"><div class="ch"><div class="grow"><h3>${t("Źródła","Джерела")}</h3><div class="sub">${t("zmiana vs poprzedni miesiąc","зміна vs минулий місяць")}</div></div></div>${catList(bc,pbc,s.inc,true)}
-     <h3 style="margin-top:22px">${t("Klienci","Клієнти")} ${y}</h3><div class="sub">${t("strony i design","сайти і дизайн")}</div>
+     <h3 style="margin-top:22px">${t("Klienci","Клієнти")} ${y}</h3><div class="sub">${t("strony i design","сайти і дизайн")}${S.partner?"":` · <a href="#settings" data-act="nav" data-p="settings">${t("dodaj partnera, aby oddzielić jego dochody","додай партнера, щоб відділити його доходи")}</a>`}</div>
      ${clients.length?`<div class="list" style="margin-top:6px">${clients.slice(0,6).map(([n,v])=>`<div class="li"><span class="ava" style="width:32px;height:32px;font-size:13px">${esc(n.charAt(0))}</span><div class="tx"><b>${esc(n)}</b><div class="bar1"><i style="width:${v/clTot*100}%;background:var(--c-inc)"></i></div></div><div class="am">${zl(v,0)}</div></div>`).join("")}</div>`:`<div class="empty">—</div>`}</div>
    <div class="card c12"><div class="ch"><div class="grow"><h3>${t("Wpływy","Надходження")}</h3><div class="sub">${cap(MON[LANG][m])} ${y}</div></div>
      <div class="filters"><label class="search">${ic("search")}<input data-f="fi.q" value="${esc(V.fi.q)}" placeholder="${t("Szukaj klienta…","Пошук клієнта…")}" aria-label="${t("Szukaj","Пошук")}"></label>

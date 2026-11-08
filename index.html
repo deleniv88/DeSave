@@ -1565,7 +1565,7 @@ const SYNC=(function(){
         const p={id:r.id,name:r.name,cat:localCat(r.category_id),amount:Number(r.amount)||0,currency:r.currency||"PLN",cycle:N,date,since:r.start_date||date,payer:r.payer==="partner"?partnerId():"m1",
           remind:r.remind==null?2:r.remind,type:r.kind||undefined,hist:Array.isArray(r.price_hist)?r.price_hist:[],note:r.note||""};
         if(r.mkey)p.k=r.mkey;if(r.unused)p.unused=true;if(r.trial)p.trial=true;if(r.asked_for)p.askedFor=r.asked_for;return p});
-      S.expenses=tx.filter(x=>x.type==="expense"&&x.source!=="adjust"&&!x.recurring_id&&!recCats.has(x.category_id)).map(x=>({id:x.id,name:x.note||catName(localCat(x.category_id)),cat:localCat(x.category_id),
+      S.expenses=tx.filter(x=>x.type==="expense"&&(x.source!=="adjust"||!fixedIds.has(x.category_id))&&!x.recurring_id&&!recCats.has(x.category_id)).map(x=>({id:x.id,name:x.note||catName(localCat(x.category_id)),cat:localCat(x.category_id),
         amount:Number(x.amount)||0,date:String(x.occurred_at).slice(0,10),payer:x.payer==="partner"?partnerId():"m1",note:x.memo||"",src:x.source||""}));
       if(user.user_metadata&&user.user_metadata.full_name&&!S.profile.name)S.profile.name=user.user_metadata.full_name;
       S.demo=false;S.onboarded=true;snap=snapshot();lastPull=Date.now();_save();render();

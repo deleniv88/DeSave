@@ -794,13 +794,13 @@ function kpi(label,val,sub,icon,tone){
   return `<div class="card kpi c3"><div class="k">${label}<span class="ic" style="background:${bg};color:${fg}">${ic(icon)}</span></div><div class="v">${val}</div><div class="s">${sub||""}</div></div>`;
 }
 function txTable(list,opts){
-  opts=opts||{};list=list.filter(x=>!x.adjust);
+  opts=opts||{};
   const rows=list.slice(0,opts.limit||9999).map(x=>{const c=cat(x.cat),p=c.parent?cat(c.parent):null;
     const who=x.payer==="partner"&&S.partner?`<span class="tag mute">${esc(S.partner.name)}</span>`:"";
     return `<tr><td class="n" style="white-space:nowrap;color:var(--ink-2)">${dLabel(x.date)}</td>
     <td><div class="catcell">${emc(c)}<div><b>${esc(p?cn(p)+" · "+cn(c):cn(c))}</b>${x.client?`<span>${esc(x.client)}</span>`:""}</div></div></td>
     <td style="color:var(--ink-2)">${esc(x.note)}${x.memo?` <span class="note">· ${esc(x.memo)}</span>`:""}</td>
-    <td><div style="display:flex;gap:6px;flex-wrap:wrap">${kindTag(x)}${x.source==="telegram"?`<span class="tag tg">${ic("bot")}Telegram</span>`:""}${x.source==="mobile"?`<span class="tag mute">${t("telefon","телефон")}</span>`:""}${x.virtual?`<span class="tag plan">${t("z planu","з плану")}</span>`:""}${who}</div></td>
+    <td><div style="display:flex;gap:6px;flex-wrap:wrap">${kindTag(x)}${x.source==="telegram"?`<span class="tag tg">${ic("bot")}Telegram</span>`:""}${x.source==="mobile"?`<span class="tag mute">${t("telefon","телефон")}</span>`:""}${x.virtual?`<span class="tag plan">${t("z planu","з плану")}</span>`:""}${x.adjust?`<span class="tag warn" title="${t("Korekta z DeFin: zmiana sumy kategorii za miesiąc","Корекція з DeFin: зміна суми категорії за місяць")}">${t("korekta DeFin","корекція DeFin")}</span>`:""}${who}</div></td>
     <td class="r"><span class="amt ${x.type==="income"?"inc":""}">${x.type==="income"?"+":"−"}${zl(x.amount)}</span></td>
     <td class="r" style="width:76px"><div class="rowact"><button class="ib" data-act="edit-tx" data-id="${x.id}" aria-label="${x.virtual?t("Potwierdź kwotę","Підтвердити суму"):t("Edytuj","Редагувати")}">${ic(x.virtual?"check":"edit")}</button>${x.virtual?`<button class="ib" data-act="edit-rec" data-id="${x.rec}" aria-label="${t("Płatność cykliczna","Циклічна оплата")}" title="${t("Kwota z płatności cyklicznej — zmień albo usuń płatność","Сума з циклічної оплати — зміни або видали оплату")}">${ic("trash")}</button>`:`<button class="ib" data-act="del-tx" data-id="${x.id}" aria-label="${t("Usuń","Видалити")}">${ic("trash")}</button>`}</div></td></tr>`}).join("");
   return `<div class="tw"><table><thead><tr><th>${t("Data","Дата")}</th><th>${t("Kategoria","Категорія")}</th><th>${t("Notatka","Нотатка")}</th><th>${t("Typ","Тип")}</th><th class="r">${t("Kwota","Сума")}</th><th></th></tr></thead><tbody>${rows||`<tr><td colspan="6"><div class="empty">${t("Brak operacji","Немає операцій")}</div></td></tr>`}</tbody></table></div>`;
@@ -943,10 +943,10 @@ function dupPairs(filter){
 function exactDupes(){ // identical copies (e.g. phone data uploaded twice): keep one, list the rest
   const nm=v=>String(v||"").toLowerCase().replace(/\s+/g," ").trim();const extraR=[],extraT=[];const seenR={},seenT={};const groupsR={},groupsT={};
   S.rec.slice().sort((a,b)=>(a.mkey||a.anchor?1:0)-(b.mkey||b.anchor?1:0)).forEach(r=>{const k=[nm(r.name),r2(r.amount),r.cat,r.type,r.cycle].join("|");(groupsR[k]=groupsR[k]||[]).push(r);if(seenR[k])extraR.push(r);else seenR[k]=r});
-  S.tx.filter(x=>!x.adjust).slice().sort((a,b)=>(a.source==="mobile"?1:0)-(b.source==="mobile"?1:0)).forEach(x=>{const k=[x.type,x.date,r2(x.amount),x.cat,nm(x.note)].join("|");(groupsT[k]=groupsT[k]||[]).push(x);if(seenT[k])extraT.push(x);else seenT[k]=x});
+  S.tx.slice().sort((a,b)=>(a.source==="mobile"?1:0)-(b.source==="mobile"?1:0)).forEach(x=>{const k=[x.type,x.date,r2(x.amount),x.cat,nm(x.note),x.adjust?"adj":""].join("|");(groupsT[k]=groupsT[k]||[]).push(x);if(seenT[k])extraT.push(x);else seenT[k]=x});
   return {extraR,extraT,gR:Object.values(groupsR).filter(g=>g.length>1),gT:Object.values(groupsT).filter(g=>g.length>1).sort((a,b)=>a[0].date<b[0].date?1:-1)};
 }
-const srcTag=x=>x.source==="telegram"?`<span class="tag tg">${ic("bot")}Telegram</span>`:x.source==="mobile"?`<span class="tag mute">${t("telefon","телефон")}</span>`:`<span class="tag mute">${MODE==="db"?"DeFin / web":"web"}</span>`;
+const srcTag=x=>x.adjust?`<span class="tag warn">${t("korekta DeFin","корекція DeFin")}</span>`:x.source==="telegram"?`<span class="tag tg">${ic("bot")}Telegram</span>`:x.source==="mobile"?`<span class="tag mute">${t("telefon","телефон")}</span>`:`<span class="tag mute">${MODE==="db"?"DeFin / web":"web"}</span>`;
 function dupDrawer(){
   const ex=exactDupes();F={kind:"dupes"};
   const row=(x,i,kind)=>{const c=cat(x.cat);const keep=i===0;

@@ -1118,6 +1118,39 @@ function pCats(){
    </div></div>`;
 }
 
+
+/* reconciliation with DeFin: DeFin counts fixed categories by plan for the whole month, the rest from operations */
+function defMonth(y,m){
+  const kids=id=>S.cats.some(c=>c.parent===id);
+  const fixedIds=new Set(S.cats.filter(c=>c.type==="expense"&&c.fixed&&c.plan>0&&!kids(c.id)).map(c=>c.id));
+  let fixed=0;S.cats.forEach(c=>{if(fixedIds.has(c.id))fixed+=c.plan});
+  let variable=0,inc=0;S.tx.forEach(x=>{if(!inM(x,y,m))return;if(x.type==="income"){inc+=x.amount;return}if(!fixedIds.has(x.cat))variable+=x.amount});
+  return {fixed,variable,total:fixed+variable,inc,fixedIds};
+}
+function reconRows(){
+  const first=S.first||(S.tx.length?S.tx.reduce((a,x)=>x.date<a?x.date:a,S.tx[0].date):iso(TY,TM,1));const st=ym(first);const out=[];
+  for(let k=0;k<240;k++){const p=addM(st.y,st.m,k);if(p.y>TY||(p.y===TY&&p.m>TM))break;
+    const d=defMonth(p.y,p.m),s=stats(p.y,p.m);const L=s.list.filter(x=>x.type==="expense");
+    const dsFixed=sum(L.filter(x=>d.fixedIds.has(x.cat)));const dsOnly=sum(L.filter(x=>x.virtual&&!d.fixedIds.has(x.cat)));const rest=s.exp-dsFixed-dsOnly;
+    out.push({y:p.y,m:p.m,def:d.total,ds:s.exp,diff:r2(s.exp-d.total),fixPlan:d.fixed,dsFixed,dsOnly,restDiff:r2(rest-d.variable),incDef:d.inc,incDs:s.inc})}
+  return out.reverse();
+}
+function reconCard(){
+  if(!S.cats.some(c=>c.fixed)&&MODE!=="db")return"";
+  const rows=reconRows();const why=r=>{const a=[];
+    if(Math.abs(r.dsFixed-r.fixPlan)>.5)a.push(t(`stałe: plan DeFin ${zl(r.fixPlan)}, w DeSave ${zl(r.dsFixed)}`,`сталі: план DeFin ${zl(r.fixPlan)}, у DeSave ${zl(r.dsFixed)}`)+(r.y===TY&&r.m===TM&&r.dsFixed<r.fixPlan?t(" (reszta jeszcze nieopłacona)"," (решта ще не оплачена)"):""));
+    if(r.dsOnly>.5)a.push(t(`płatności dodane tylko w DeSave: ${zl(r.dsOnly)}`,`оплати, додані лише в DeSave: ${zl(r.dsOnly)}`));
+    if(Math.abs(r.restDiff)>.5)a.push(t(`inne: ${zl(r.restDiff)}`,`інше: ${zl(r.restDiff)}`));
+    return a.join(" · ")||"—"};
+  const bad=rows.filter(r=>Math.abs(r.diff)>.5).length;
+  return `<div class="card c12" id="recon"><div class="ch"><div class="grow"><h3>${t("Porównanie z DeFin","Звірка з DeFin")}</h3><div class="sub">${t("Wydatki każdego miesiąca liczone sposobem DeFin (stałe kategorie według planu) i sposobem DeSave (płatności od dnia zapłaty). Dochody są takie same.","Витрати кожного місяця, пораховані як у DeFin (сталі категорії за планом) і як у DeSave (оплати з дня оплати). Доходи однакові.")}</div></div>
+    <span class="tag ${bad?"warn":"good"}">${bad?t(`${bad} mies. z różnicą`,`${bad} міс. з різницею`):t("wszystko się zgadza","усе сходиться")}</span></div>
+    <div class="tw"><table><thead><tr><th>${t("Miesiąc","Місяць")}</th><th class="r">DeFin</th><th class="r">DeSave</th><th class="r">${t("Różnica","Різниця")}</th><th>${t("Skąd różnica","Звідки різниця")}</th><th class="r">${t("Dochody D / DS","Доходи D / DS")}</th></tr></thead><tbody>
+    ${rows.map(r=>`<tr><td style="white-space:nowrap">${cap(MON[LANG][r.m])} ${r.y}</td><td class="r amt">${zl(r.def)}</td><td class="r amt">${zl(r.ds)}</td>
+      <td class="r"><span class="chip ${Math.abs(r.diff)<=.5?"flat":r.diff>0?"up":"dn"}">${Math.abs(r.diff)<=.5?"0":(r.diff>0?"+":"−")+zl(Math.abs(r.diff))}</span></td>
+      <td style="color:var(--ink-2);font-size:13.5px">${why(r)}</td><td class="r n" style="white-space:nowrap;color:${Math.abs(r.incDef-r.incDs)>.5?"var(--crit)":"var(--ink-3)"}">${Math.abs(r.incDef-r.incDs)>.5?zl(r.incDef,0)+" / "+zl(r.incDs,0):"="}</td></tr>`).join("")}
+    </tbody></table></div></div>`;
+}
 function pSettings(){
   const nTg=S.tx.filter(x=>x.source==="telegram").length,nReal=S.tx.filter(x=>!x.adjust).length;
   const db=MODE==="db";
@@ -1141,6 +1174,7 @@ function pSettings(){
      <h3 style="margin-top:22px">${t("Język","Мова")}</h3>
      <div class="seg" style="margin-top:8px">${[["pl","Polski"],["uk","Українська"]].map(([k,l])=>`<button class="${LANG===k?"on":""}" data-act="lang" data-v="${k}">${l}</button>`).join("")}</div>
      <p class="note" style="margin-top:16px"><a href="/?m=1" data-act="to-mobile">${t("Otwórz wersję mobilną","Відкрити мобільну версію")}</a> · ${t("na telefonie zaloguj się w Profilu, aby mieć te same dane","на телефоні увійди в «Профілі», щоб мати ті самі дані")}</p></div>
+   ${reconCard()}
    <div class="card c6"><h3>${t("Podatki","Податки")}</h3><div class="sub">${t("Które kategorie odejmować w „Czystym dochodzie”","Які категорії віднімати в «Чистому доході»")}</div>
      ${S.cats.filter(c=>c.type==="expense"&&!c.parent).map(c=>`<label class="check"><input type="checkbox" data-act="tax-cat" data-id="${c.id}" ${c.tax?"checked":""}> ${esc(c.emoji)} ${esc(cn(c))}</label>`).join("")||`<div class="empty">—</div>`}</div>
    <div class="card c6"><h3>${t("Kopia zapasowa","Резервна копія")}</h3><div class="sub">${t("Wszystkie dane jako JSON do schowka","Усі дані як JSON у буфер обміну")}</div>

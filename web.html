@@ -941,11 +941,32 @@ function dupPairs(filter){
   return out;
 }
 function exactDupes(){ // identical copies (e.g. phone data uploaded twice): keep one, list the rest
-  const nm=v=>String(v||"").toLowerCase().replace(/\s+/g," ").trim();const extraR=[],extraT=[];const seenR={},seenT={};
-  S.rec.slice().sort((a,b)=>(a.mkey||a.anchor?1:0)-(b.mkey||b.anchor?1:0)).forEach(r=>{const k=[nm(r.name),r2(r.amount),r.cat,r.type,r.cycle].join("|");if(seenR[k])extraR.push(r);else seenR[k]=r});
-  S.tx.filter(x=>!x.adjust).slice().sort((a,b)=>(a.source==="mobile"?1:0)-(b.source==="mobile"?1:0)).forEach(x=>{const k=[x.type,x.date,r2(x.amount),x.cat,nm(x.note)].join("|");if(seenT[k])extraT.push(x);else seenT[k]=x});
-  return {extraR,extraT};
+  const nm=v=>String(v||"").toLowerCase().replace(/\s+/g," ").trim();const extraR=[],extraT=[];const seenR={},seenT={};const groupsR={},groupsT={};
+  S.rec.slice().sort((a,b)=>(a.mkey||a.anchor?1:0)-(b.mkey||b.anchor?1:0)).forEach(r=>{const k=[nm(r.name),r2(r.amount),r.cat,r.type,r.cycle].join("|");(groupsR[k]=groupsR[k]||[]).push(r);if(seenR[k])extraR.push(r);else seenR[k]=r});
+  S.tx.filter(x=>!x.adjust).slice().sort((a,b)=>(a.source==="mobile"?1:0)-(b.source==="mobile"?1:0)).forEach(x=>{const k=[x.type,x.date,r2(x.amount),x.cat,nm(x.note)].join("|");(groupsT[k]=groupsT[k]||[]).push(x);if(seenT[k])extraT.push(x);else seenT[k]=x});
+  return {extraR,extraT,gR:Object.values(groupsR).filter(g=>g.length>1),gT:Object.values(groupsT).filter(g=>g.length>1).sort((a,b)=>a[0].date<b[0].date?1:-1)};
 }
+const srcTag=x=>x.source==="telegram"?`<span class="tag tg">${ic("bot")}Telegram</span>`:x.source==="mobile"?`<span class="tag mute">${t("telefon","телефон")}</span>`:`<span class="tag mute">${MODE==="db"?"DeFin / web":"web"}</span>`;
+function dupDrawer(){
+  const ex=exactDupes();F={kind:"dupes"};
+  const row=(x,i,kind)=>{const c=cat(x.cat);const keep=i===0;
+    return `<label class="li" style="cursor:pointer;align-items:center">
+      <input type="checkbox" data-dup="${kind}:${x.id}" ${keep?"":"checked"} style="width:18px;height:18px;accent-color:var(--crit);flex:none" aria-label="${t("Usuń","Видалити")}">
+      ${emc(c)}<div class="tx"><b>${kind==="r"?esc(x.name):esc(x.note||cn(c))}</b><span>${kind==="r"?`${esc(cn(c))} · ${t("od","з")} ${x.start?dLabel(x.start)+" "+x.start.slice(0,4):"—"}`:`${dLabel(x.date)} ${x.date.slice(0,4)} · ${esc(cn(c))}`}</span>
+      <span style="display:flex;gap:6px;margin-top:4px;flex-wrap:wrap">${kind==="t"?srcTag(x):""}${keep?`<span class="tag good">${t("zostaje","лишається")}</span>`:`<span class="tag warn">${t("kopia","копія")}</span>`}</span></div>
+      <div class="am">${x.type==="income"?"+":"−"}${zl(x.amount)}</div></label>`};
+  const grp=(g,kind)=>`<div style="border:1px solid var(--line);border-radius:14px;padding:4px 12px">${g.map((x,i)=>row(x,i,kind)).join("")}</div>`;
+  openDrawer(`<div class="dh2"><h2>${t("Duplikaty","Дублікати")}</h2><button class="ib" data-act="close" aria-label="${t("Zamknij","Закрити")}">${ic("x")}</button></div>
+   <div class="db">
+    <p class="hint" style="margin:0">${t("Zaznaczone zostaną usunięte. Odznacz, jeśli to dwie prawdziwe operacje (np. dwie kawy tego samego dnia).","Позначені буде видалено. Зніми позначку, якщо це дві справжні операції (наприклад, дві кави в один день).")}</p>
+    ${ex.gR.length?`<h3 style="margin:6px 0 0;font-family:var(--f-display)">${t("Płatności cykliczne","Циклічні оплати")}</h3>${ex.gR.map(g=>grp(g,"r")).join("")}`:""}
+    ${ex.gT.length?`<h3 style="margin:6px 0 0;font-family:var(--f-display)">${t("Operacje","Операції")}</h3>${ex.gT.map(g=>grp(g,"t")).join("")}`:""}
+    ${!ex.gR.length&&!ex.gT.length?`<div class="empty">${t("Brak kopii","Копій немає")}</div>`:""}
+   </div>
+   <div class="df"><button class="btn" data-act="close">${t("Zamknij","Закрити")}</button><button class="btn crit" data-act="dup-del" id="dupGo">${ic("trash")}<span id="dupN"></span></button></div>`);
+  dupCount();
+}
+function dupCount(){const n=document.querySelectorAll("#drawer [data-dup]:checked").length;const e=$("#dupN");if(e)e.textContent=t(`Usuń zaznaczone (${n})`,`Видалити позначені (${n})`);const g=$("#dupGo");if(g){g.disabled=!n;delete g.dataset.sure}}
 function dupBanner(filter){
   const ex=exactDupes();const nEx=ex.extraR.length+ex.extraT.length;
   const ps=dupPairs(filter).filter(([a,b])=>!ex.extraR.includes(a)&&!ex.extraR.includes(b));if(!ps.length&&!nEx)return"";
@@ -953,7 +974,7 @@ function dupBanner(filter){
     <div class="sub">${t("Te płatności wyglądają na tę samą — każda liczy się osobno, więc wydatki są zawyżone. Usuń zbędną albo zmień, od kiedy się liczy.","Ці платежі схожі на один і той самий — кожен рахується окремо, тому витрати завищені. Видали зайвий або зміни, з якого місяця він рахується.")}</div></div></div>
     ${nEx?`<div class="li" style="flex-wrap:wrap"><div class="tx"><b>${t("Dokładne kopie","Точні копії")}: ${ex.extraR.length} ${t("płatności","платежів")}${ex.extraR.length?" ("+[...new Set(ex.extraR.map(r=>r.name))].slice(0,4).map(esc).join(", ")+")":""}, ${ex.extraT.length} ${t("operacji","операцій")}</b>
       <span>${t("Ta sama nazwa, kwota i kategoria (lub data dla operacji). Zostanie jedna z każdej pary.","Та сама назва, сума й категорія (або дата для операцій). Залишиться по одній з кожної пари.")}</span></div>
-      <button class="btn sm crit" data-act="dedupe">${ic("trash")}${t("Usuń kopie","Видалити копії")} (${nEx})</button></div>`:""}
+      <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm" data-act="dup-show">${ic("search")}${t("Pokaż","Показати")}</button><button class="btn sm crit" data-act="dedupe">${ic("trash")}${t("Usuń kopie","Видалити копії")} (${nEx})</button></div></div>`:""}
     ${ps.map(([a,b])=>`<div class="li">${[a,b].map(r=>`<div class="tx" style="display:flex;align-items:center;gap:10px;min-width:0">${emc(cat(r.cat))}<div style="min-width:0"><b>${esc(r.name)} · ${zl(r.amount)}</b><span>${esc(cn(cat(r.cat)))} · ${t("od","з")} ${r.start?dLabel(r.start)+" "+r.start.slice(0,4):"—"}${r.mkey||r.anchor?" · "+t("z telefonu","з телефона"):""}</span></div><button class="btn sm" data-act="edit-rec" data-id="${r.id}">${ic("edit")}${t("Zmień / usuń","Змінити / видалити")}</button></div>`).join("")}</div>`).join("")}</div>`;
 }
 function billsCard(){
@@ -1338,6 +1359,10 @@ document.addEventListener("click",e=>{
    case"flow":V.flow=d.v;render();break;
    case"fl-kind":V.fl.kind=d.v;render();break;
    case"fi-who":V.fi.who=d.v;render();break;
+   case"dup-show":dupDrawer();break;
+   case"dup-del":{if(b.dataset.sure!=="1"){b.dataset.sure="1";$("#dupN").textContent=t("Na pewno? Kliknij jeszcze raz","Точно? Натисни ще раз");return}
+     const ids=[...document.querySelectorAll("#drawer [data-dup]:checked")].map(i=>i.dataset.dup);closeDrawer();
+     act(async()=>{for(const k of ids){const [kind,id]=[k.slice(0,1),k.slice(2)];if(kind==="r")await W.recDel(id);else await W.txDel(id)}},t(`Usunięto: ${ids.length}`,`Видалено: ${ids.length}`));break}
    case"dedupe":{if(b.dataset.sure!=="1"){b.dataset.sure="1";b.textContent=t("Na pewno? Kliknij jeszcze raz","Точно? Натисни ще раз");return}
      const ex=exactDupes();b.disabled=true;b.textContent=t("Usuwam…","Видаляю…");
      act(async()=>{for(const r of ex.extraR)await W.recDel(r.id);for(const x of ex.extraT)await W.txDel(x.id)},t(`Usunięto kopie: ${ex.extraR.length+ex.extraT.length}`,`Видалено копій: ${ex.extraR.length+ex.extraT.length}`));break}
@@ -1364,6 +1389,7 @@ document.addEventListener("input",e=>{
   const pos=e.target.selectionStart;render();const el=document.querySelector(`[data-f="${f}"]`);if(el){el.focus();try{el.setSelectionRange(pos,pos)}catch(_){}}
 });
 document.addEventListener("change",e=>{
+  if(e.target.dataset&&e.target.dataset.dup){dupCount();return}
   if(e.target.dataset&&e.target.dataset.name){const n=e.target.value.trim()||S.me.name;act(()=>W.name(n),t("Zapisano","Збережено"));return}
   const f=e.target.dataset&&e.target.dataset.f;if(f&&e.target.tagName==="SELECT"){const [o,k]=f.split(".");V[o][k]=e.target.value;render()}});
 $("#scrim").addEventListener("click",closeDrawer);

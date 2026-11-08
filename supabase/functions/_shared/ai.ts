@@ -1,7 +1,7 @@
 // Shared helpers for DeSave functions: Groq calls, merchant names, category guessing.
 export const GROQ_KEY = Deno.env.get("GROQ_KEY") ?? "";
-export const VISION_MODEL = Deno.env.get("GROQ_VISION_MODEL") ?? "meta-llama/llama-4-scout-17b-16e-instruct";
-export const TEXT_MODEL = Deno.env.get("GROQ_TEXT_MODEL") ?? "llama-3.1-8b-instant";
+export const VISION_MODEL = Deno.env.get("GROQ_VISION_MODEL") ?? "qwen/qwen3.8-27b";
+export const TEXT_MODEL = Deno.env.get("GROQ_TEXT_MODEL") ?? "openai/gpt-oss-20b";
 
 export const merchantKey = (s: string) =>
   String(s || "").toLowerCase()
@@ -12,16 +12,36 @@ export const merchantKey = (s: string) =>
 
 export type Cat = { id: string; name: string };
 
+// Groq retires models often: the request first asks the model to skip its "thinking" text,
+// and if the model rejects those extras (400) it is sent again in the plain form.
+function extras(model: string) {
+  if (/gpt-oss/.test(model)) return { reasoning_effort: "low" };
+  if (/qwen/.test(model)) return { reasoning_format: "hidden" };
+  return {};
+}
+function parseJSON(text: string) {
+  const t = String(text || "").replace(/<think>[\s\S]*?<\/think>/g, "").replace(/```(json)?/g, "");
+  try { return JSON.parse(t); } catch { /* take the outer {...} */ }
+  const a = t.indexOf("{"), b = t.lastIndexOf("}");
+  return a >= 0 && b > a ? JSON.parse(t.slice(a, b + 1)) : {};
+}
 export async function groq(model: string, messages: unknown[], maxTokens = 900) {
-  const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${GROQ_KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model, messages, temperature: 0.1, max_tokens: maxTokens, response_format: { type: "json_object" } }),
-  });
-  if (r.status === 429) throw new Error("limit");
-  if (!r.ok) throw new Error(`groq ${r.status}: ${(await r.text()).slice(0, 200)}`);
-  const d = await r.json();
-  return JSON.parse(d.choices?.[0]?.message?.content || "{}");
+  const base = { model, messages, temperature: 0.1, max_tokens: maxTokens + 1500 };
+  const tries = [{ ...base, ...extras(model), response_format: { type: "json_object" } }, { ...base, response_format: { type: "json_object" } }, base];
+  let last = "";
+  for (const body of tries) {
+    const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${GROQ_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (r.status === 429) throw new Error("limit");
+    if (r.status === 400) { last = (await r.text()).slice(0, 200); continue; }
+    if (!r.ok) throw new Error(`groq ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    const d = await r.json();
+    return parseJSON(d.choices?.[0]?.message?.content || "{}");
+  }
+  throw new Error(`groq 400: ${last}`);
 }
 
 // categories are sent as short numbers (1, 2, 3…) and mapped back to ids

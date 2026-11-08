@@ -844,6 +844,7 @@ function pOverview(){
   const ditems=topN.map(x=>({name:cn(x.c),v:x.v,color:x.c.color}));if(rest>0)ditems.push({name:t("Pozostałe","Інше"),v:rest,color:"var(--line-2)"});
   const recent=s.list.slice().sort((a,b)=>a.date<b.date?1:-1);
   return `<div class="grid">
+   ${dupBanner()}
    <div class="card hero c6">
      <div class="eye">${t("Saldo","Баланс")} · ${MON[LANG][m]} ${y}</div>
      <div class="big">${money(s.saldo)}</div>
@@ -939,10 +940,20 @@ function dupPairs(filter){
     if((a.cat&&a.cat===b.cat&&near)||nm(a.name)===nm(b.name)||(near&&Math.max(a.amount,b.amount)>=1000)||(near&&Math.max(a.amount,b.amount)>=300&&top(a.cat).id===top(b.cat).id))out.push([a,b])}
   return out;
 }
+function exactDupes(){ // identical copies (e.g. phone data uploaded twice): keep one, list the rest
+  const nm=v=>String(v||"").toLowerCase().replace(/\s+/g," ").trim();const extraR=[],extraT=[];const seenR={},seenT={};
+  S.rec.slice().sort((a,b)=>(a.mkey||a.anchor?1:0)-(b.mkey||b.anchor?1:0)).forEach(r=>{const k=[nm(r.name),r2(r.amount),r.cat,r.type,r.cycle].join("|");if(seenR[k])extraR.push(r);else seenR[k]=r});
+  S.tx.filter(x=>!x.adjust).slice().sort((a,b)=>(a.source==="mobile"?1:0)-(b.source==="mobile"?1:0)).forEach(x=>{const k=[x.type,x.date,r2(x.amount),x.cat,nm(x.note)].join("|");if(seenT[k])extraT.push(x);else seenT[k]=x});
+  return {extraR,extraT};
+}
 function dupBanner(filter){
-  const ps=dupPairs(filter);if(!ps.length)return"";
+  const ex=exactDupes();const nEx=ex.extraR.length+ex.extraT.length;
+  const ps=dupPairs(filter).filter(([a,b])=>!ex.extraR.includes(a)&&!ex.extraR.includes(b));if(!ps.length&&!nEx)return"";
   return `<div class="card c12" style="border-color:var(--warn);background:color-mix(in srgb, var(--warn-soft) 60%, var(--card))"><div class="ch"><span class="ava" style="width:40px;height:40px;background:var(--warn-soft);color:var(--warn)">!</span><div class="grow"><h3>${t("Możliwe duplikaty","Можливі дублікати")}</h3>
     <div class="sub">${t("Te płatności wyglądają na tę samą — każda liczy się osobno, więc wydatki są zawyżone. Usuń zbędną albo zmień, od kiedy się liczy.","Ці платежі схожі на один і той самий — кожен рахується окремо, тому витрати завищені. Видали зайвий або зміни, з якого місяця він рахується.")}</div></div></div>
+    ${nEx?`<div class="li" style="flex-wrap:wrap"><div class="tx"><b>${t("Dokładne kopie","Точні копії")}: ${ex.extraR.length} ${t("płatności","платежів")}${ex.extraR.length?" ("+[...new Set(ex.extraR.map(r=>r.name))].slice(0,4).map(esc).join(", ")+")":""}, ${ex.extraT.length} ${t("operacji","операцій")}</b>
+      <span>${t("Ta sama nazwa, kwota i kategoria (lub data dla operacji). Zostanie jedna z każdej pary.","Та сама назва, сума й категорія (або дата для операцій). Залишиться по одній з кожної пари.")}</span></div>
+      <button class="btn sm crit" data-act="dedupe">${ic("trash")}${t("Usuń kopie","Видалити копії")} (${nEx})</button></div>`:""}
     ${ps.map(([a,b])=>`<div class="li">${[a,b].map(r=>`<div class="tx" style="display:flex;align-items:center;gap:10px;min-width:0">${emc(cat(r.cat))}<div style="min-width:0"><b>${esc(r.name)} · ${zl(r.amount)}</b><span>${esc(cn(cat(r.cat)))} · ${t("od","з")} ${r.start?dLabel(r.start)+" "+r.start.slice(0,4):"—"}${r.mkey||r.anchor?" · "+t("z telefonu","з телефона"):""}</span></div><button class="btn sm" data-act="edit-rec" data-id="${r.id}">${ic("edit")}${t("Zmień / usuń","Змінити / видалити")}</button></div>`).join("")}</div>`).join("")}</div>`;
 }
 function billsCard(){
@@ -1327,6 +1338,9 @@ document.addEventListener("click",e=>{
    case"flow":V.flow=d.v;render();break;
    case"fl-kind":V.fl.kind=d.v;render();break;
    case"fi-who":V.fi.who=d.v;render();break;
+   case"dedupe":{if(b.dataset.sure!=="1"){b.dataset.sure="1";b.textContent=t("Na pewno? Kliknij jeszcze raz","Точно? Натисни ще раз");return}
+     const ex=exactDupes();b.disabled=true;b.textContent=t("Usuwam…","Видаляю…");
+     act(async()=>{for(const r of ex.extraR)await W.recDel(r.id);for(const x of ex.extraT)await W.txDel(x.id)},t(`Usunięto kopie: ${ex.extraR.length+ex.extraT.length}`,`Видалено копій: ${ex.extraR.length+ex.extraT.length}`));break}
    case"theme":document.documentElement.setAttribute("data-theme",d.v);try{localStorage.setItem("desave-web-theme",d.v)}catch(_){}renderTop();break;
    case"fl-cat":V.fl.cat=V.fl.cat===d.id?"":d.id;V.fl.kind="all";render();{const o=$("#ops");o&&o.scrollIntoView({behavior:"smooth",block:"start"})}break;
    case"an-mode":V.an.mode=d.v;render();break;

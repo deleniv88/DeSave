@@ -1614,14 +1614,15 @@ const SYNC=(function(){
     let res;
     if(mode==="signup"){res=await sb.auth.signUp({email,password:pass,options:{data:{full_name:name||""},emailRedirectTo:location.origin+"/"}});if(res.error)throw res.error;if(!res.data.session)return "confirm"}
     else{res=await sb.auth.signInWithPassword({email,password:pass});if(res.error)throw res.error}
-    const keep=upload?{items:S.items.filter(p=>!p.ex),expenses:S.expenses.filter(e=>!e.ex),cats:(S.customCats||[]).filter(c=>!c.db),members:S.members.slice()}:null;
+    const keep=upload?{items:S.items.filter(p=>!p.ex&&!isUUID(p.id)),expenses:S.expenses.filter(e=>!e.ex&&!isUUID(e.id)),cats:(S.customCats||[]).filter(c=>!c.db),members:S.members.slice()}:null;
     on=true;try{localStorage.setItem(FLAG,"1")}catch(e){}
     await pull();
     if(keep&&schema){
       keep.cats.forEach(c=>{if(!S.customCats.some(z=>z.id===c.id))S.customCats.push(c)});
       const pid=partnerId();
-      keep.items.forEach(p=>{p.id=uid("p");p.payer=p.payer==="m1"?"m1":pid;S.items.push(p)});
-      keep.expenses.forEach(e=>{e.id=uid("e");e.payer=e.payer==="m1"?"m1":pid;S.expenses.push(e)});
+      const nm=v=>String(v||"").toLowerCase().replace(/\s+/g," ").trim();
+      keep.items.forEach(p=>{if(S.items.some(q=>nm(pname(q))===nm(pname(p))||(q.k&&q.k===p.k)||(Math.abs(q.amount-p.amount)<.01&&q.cat===p.cat)))return;p.id=uid("p");p.payer=p.payer==="m1"?"m1":pid;S.items.push(p)});
+      keep.expenses.forEach(e=>{if(S.expenses.some(q=>q.date===e.date&&Math.abs(q.amount-e.amount)<.01&&nm(q.name)===nm(e.name)))return;e.id=uid("e");e.payer=e.payer==="m1"?"m1":pid;S.expenses.push(e)});
       if(S.members.length<2&&keep.members.length>1)S.members.push({id:"m2",name:keep.members[1].name||""});
       _save();render();await push();
     }
@@ -1642,7 +1643,8 @@ const _expCats=expCats;
 expCats=function(){if(SYNC.on&&SYNC.expIds&&SYNC.expIds.length)return SYNC.expIds.slice();return _expCats()};
 function openAccount(){
   const L=SYNC.L;
-  const own=S.items.filter(p=>!p.ex).length+S.expenses.filter(e=>!e.ex).length;
+  const loc=v=>!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-/i.test(String(v||""));
+  const own=S.items.filter(p=>!p.ex&&loc(p.id)).length+S.expenses.filter(e=>!e.ex&&loc(e.id)).length;
   let mode="signin";
   const draw=()=>{openSheet(`<h3>${mode==="signup"?L("Załóż konto","Створи акаунт","Create account"):L("Zaloguj się","Увійди","Sign in")}</h3>
     <p class="hint" style="margin:0 0 12px">${L("Te same dane na telefonie, komputerze i w bocie Telegram. Konto DeFin też działa.","Ті самі дані на телефоні, комп'ютері й у Telegram-боті. Акаунт DeFin теж підходить.","The same data on your phone, computer and Telegram bot. DeFin accounts work too.")}</p>

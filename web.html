@@ -956,12 +956,13 @@ function billsCard(){
      <td class="r"><span class="amt">${zl(r.amount)}</span></td><td style="color:var(--ink-2)">${when}${r.derived?` <span class="note">· ${t("z DeFin","з DeFin")}</span>`:""}</td><td>${st}</td>
      <td class="r"><div style="display:flex;gap:4px;justify-content:flex-end;align-items:center;white-space:nowrap">${d&&(!p||p.virtual)?`<button class="btn sm good" data-act="pay" data-id="${r.id}" data-date="${d}">${ic("check")}${t("Opłać","Оплатити")}</button>`:""}<button class="ib" data-act="edit-rec" data-id="${r.id}" aria-label="${t("Edytuj","Редагувати")}">${ic("edit")}</button></div></td></tr>`}).join("");
   const due=dueInMonth(y,m,r=>r.type==="bill");
-  return `<div class="card c12"><div class="ch"><div class="grow"><h3>${t("Opłaty cykliczne","Циклічні оплати")}</h3><div class="sub">${t("kredyt, media, ZUS, telefon — kwota, dzień płatności i status w tym miesiącu","кредит, комуналка, ZUS, телефон — сума, день оплати і статус цього місяця")}</div></div>
+  return `<div class="card c12"><div class="ch"><div class="grow"><h3>${t("Opłaty cykliczne","Циклічні оплати")}</h3><div class="sub">${t("rachunki: kredyt, media, ZUS, telefon — kwota, dzień i status w tym miesiącu. Subskrypcje są osobno.","рахунки: кредит, комуналка, ZUS, телефон — сума, день і статус цього місяця. Підписки — окремо.")}</div></div>
     <button class="btn sm pri" data-act="add" data-k="rec-bill">${ic("plus")}${t("Dodaj opłatę","Додати оплату")}</button></div>
     ${ro?`<p class="note" style="margin:0 0 10px">${t("Stałe kategorie z DeFin nie mają dnia płatności — przyjęto 10. Aby zmienić dzień lub kwotę, uruchom SQL (Ustawienia). „Opłać” działa już teraz.","Сталі категорії з DeFin не мають дня оплати — взято 10-те. Щоб змінити день чи суму, запусти SQL (Налаштування). «Оплатити» працює вже зараз.")}</p>`:""}
     ${bills.length?`<div class="tw"><table><thead><tr><th>${t("Nazwa","Назва")}</th><th class="r">${t("Kwota","Сума")}</th><th>${t("Kiedy","Коли")}</th><th>${cap(MON[LANG][m])}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
     <div class="tfoot"><span>${bills.length} ${t("opłat","оплат")} · ${t("miesięcznie","щомісяця")} <b>${zl(sum(bills,r=>monthly(r)),0)}</b></span><span>${t("Opłacone","Оплачено")} <b style="color:var(--good)">${zl(sum(due.filter(o=>o.paid),o=>o.amount),0)}</b> · ${t("zostało","залишилось")} <b>${zl(sum(due.filter(o=>!o.paid),o=>o.amount),0)}</b></span></div>`
-    :`<div class="empty">${t("Brak opłat cyklicznych","Немає циклічних оплат")}</div>`}</div>`;
+    :`<div class="empty">${t("Brak opłat cyklicznych","Немає циклічних оплат")}</div>`}
+    ${(()=>{const subs=S.rec.filter(r=>r.type==="sub"&&!r.unused);return subs.length?`<button class="btn sm ghost" style="margin-top:8px" data-act="nav" data-p="subs">${ic("tag")}${t(`Subskrypcje (${subs.length}, ${zl(sum(subs,r=>monthly(r)),0)} / mies.) są w zakładce Subskrypcje`,`Підписки (${subs.length}, ${zl(sum(subs,r=>monthly(r)),0)} / міс.) — у вкладці «Підписки»`)} ${ic("right")}</button>`:""})()}</div>`;
 }
 function pIncome(){
   const {y,m}=V;const s=stats(y,m),ps=prevStats(y,m);

@@ -982,7 +982,7 @@ function viewHomeC(){
     <div class="amount">${big(spent)}</div>
     <div style="font-size:13px;color:rgba(255,255,255,.82)">${hide?"":t("incl_fixed",{x:money(fixedPaid,fixedPaid%1?2:0)})}</div>
     ${(()=>{ const left=monthCharges(true).filter(z=>z.d>today()).reduce((a,z)=>a+z.amt,0); return left>0&&!hide?`<div style="font-size:13px;color:#fff;font-weight:600;margin-top:2px">${t("left_m",{x:money(left,left%1?2:0)})}</div>`:""; })()}
-    <div class="duo">${duo('data-go="stats"',UI.clock,t("avg_day"),mask(money(spent/day,0)),t("n_days",{n:day}))}${duo('data-go="stats"',UI.tag,t("top_cat"),top?mask(money(top[1],0)):"—",top?t("cat_"+top[0]):"")}</div>`;
+    <div class="duo">${duo('data-go="stats"',UI.clock,t("avg_day"),mask(money(spent/day,0)),t("n_days",{n:day}))}${duo('data-go="stats"',UI.tag,t("top_cat"),top?mask(money(top[1],0)):"—",top?catName(top[0]):"")}</div>`;
     const bills=scoped().filter(p=>!isSub(p)).map(p=>({p,d:nextDue(p)})).sort((a,b)=>a.d-b.d).slice(0,3);
     body=`${bills.length?`<div class="sh"><h2>${t("next_bills")}</h2><button type="button" class="more" data-act="allExp">${t("see_all")} ${svg(UI.chev,2.4)}</button></div><div class="rows">${bills.map(x=>row(x.p)).join("")}</div>`:""}
     <div class="sh"><span class="meta">${t("n_tx",{n:all.length})}</span><button type="button" class="more" data-act="addExp">${t("add_exp")} ${svg(UI.plus,2.4)}</button></div>

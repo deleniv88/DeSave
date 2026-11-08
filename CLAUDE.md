@@ -36,6 +36,12 @@ PWA for tracking all recurring household payments (rent, utilities, phone, car i
 - Mapping: item `date` ↔ `next_date`, `cycle` months ↔ `cycle` 'y' or `every_months`, `since` ↔ `start_date`, `k` ↔ `mkey`, `askedFor` ↔ `asked_for`; preset categories (food, dom…) become DB categories with `mkey`; expense `name` ↔ `note`, `note` ↔ `memo`; phone rows get `source='mobile'`.
 - "Opłacone" on the phone moves `next_date`; the web treats occurrences before `next_date` as paid and its "Opłać" also moves `next_date`. All recurring payments are `auto_paid` (counted on their date).
 
+## Inbox, receipts, Apple Pay
+- SQL `supabase/desave-inbox.sql`: `transactions.status` ('ok' | 'pending'), `merchant`, `ai_conf`; tables `merchant_rules` (user + merchant_key → category) and `ingest_tokens` (personal link for the iOS Shortcut).
+- `status='pending'` rows are the Inbox: not counted in DeSave totals until confirmed (web drawer "Do sprawdzenia", phone pill "📥"). Confirming saves `merchant_rules` so the shop gets that category next time. DeFin does not know `status` and counts pending rows.
+- Edge functions (Deno, `supabase/functions`): `desave-ai` (JWT; `mode:"receipt"` reads a photo with Groq Llama 4 Scout and returns groups per category; `mode:"categorize"`), `desave-ingest` (deploy with `--no-verify-jwt`; Shortcut POSTs `amount`, `merchant`, `card` with `?token=`; saves a pending expense, category from merchant_rules or Groq Llama 3.1 8B). Shared helpers in `_shared/ai.ts`; secret `GROQ_KEY` (same as the DeFin bot); models overridable with `GROQ_VISION_MODEL` / `GROQ_TEXT_MODEL`.
+- Receipt scan: web "Dodaj → Skanuj paragon", phone button in the new-expense sheet (signed in only). Image is shrunk to 1600 px JPEG before upload.
+
 ## Next stage (not done)
 Supabase auth (Google + email magic link; Apple when native) with RLS per household, sync, shared list with partner, push reminders.
 

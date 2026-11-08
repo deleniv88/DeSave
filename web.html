@@ -290,6 +290,7 @@ body.gated .app{display:none}
 .boot{position:fixed;inset:0;display:grid;place-items:center;background:var(--bg);z-index:70}
 .boot .mk{width:64px;height:64px;border-radius:20px;background:linear-gradient(135deg,var(--g1),var(--g2));display:grid;place-items:center;animation:pulse 1.2s ease-in-out infinite}
 @keyframes pulse{50%{transform:scale(.92);opacity:.75}}
+.boot-inline{width:34px;height:34px;margin:0 auto 14px;border-radius:50%;border:3px solid var(--tint);border-top-color:var(--b);animation:spin 1s linear infinite}
 .tag.plan{background:var(--card-2);color:var(--ink-3);border:1px dashed var(--line-2)}
 .ib.spin svg{animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 @media (max-width:760px){.gate-card{grid-template-columns:1fr}.gate-brand{padding:28px}.gate-brand ul{display:none}.gate-form{padding:24px}}
@@ -464,7 +465,7 @@ try{const h=location.hash.slice(1);if(["overview","income","expenses","subs","ca
 /* ============ backend (DeFin Supabase) ============ */
 const SB_URL="https://kaiishbdzmpeojnverve.supabase.co",SB_KEY="sb_publishable_rEzAtghOxEwpVROUvSlz7Q_v4YmL7b9";
 let sb=null;try{if(window.supabase&&window.supabase.createClient)sb=window.supabase.createClient(SB_URL,SB_KEY)}catch(e){sb=null}
-let MODE="demo",SCHEMA=false,USER=null,S=null,TX=[];
+let MODE="demo",SCHEMA=false,INBOX=false,USER=null,S=null,TX=[];
 const DEMO_KEY="desave-web-demo-v1",PREF_KEY="desave-web-prefs-v1";
 const SUB_RE=/netflix|spotify|icloud|youtube|disney|hbo|\bmax\b|apple|google one|chatgpt|claude|figma|adobe|canva|notion|luxmed|medicover|enel|siłown|silown|gym|multisport|tidal|player|canal|prime|підписк|subskryp/i;
 const TAX_RE=/zus|зус|pit|піт|подат|podat/i;
@@ -492,13 +493,14 @@ async function loadDB(){
   let recs=[],sett=null;SCHEMA=true;
   try{recs=await fetchAll("recurring","created_at")}catch(e){SCHEMA=false}
   if(SCHEMA){try{const r=await sb.from("user_settings").select("*").maybeSingle();sett=r.data||null}catch(e){sett=null}}
+  INBOX=false;try{const r=await sb.from("ingest_tokens").select("token").limit(1);INBOX=!r.error}catch(e){INBOX=false}
   S=fromDB(cats,txs,recs,sett);rebuild();
 }
 function fromDB(cats,txs,recs,sett){
   const C=cats.map(c=>({id:c.id,name:c.name,emoji:c.icon||(c.type==="income"?"💰":"📦"),color:c.color||"#8A8FA3",type:c.type,parent:c.parent_id||null,fixed:!!c.is_fixed,plan:Number(c.monthly_amount)||0,
     tax:c.is_tax==null?(P.tax[c.id]!=null?P.tax[c.id]:TAX_RE.test(c.name||"")):!!c.is_tax,sort:c.sort||0}));
   const T=txs.map(x=>({id:x.id,date:String(x.occurred_at||"").slice(0,10),type:x.type,amount:Number(x.amount)||0,cat:x.category_id,note:x.note||"",client:x.client||"",
-    source:x.source||"manual",payer:x.payer||"me",rec:x.recurring_id||null,adjust:x.source==="adjust",memo:x.memo||""})).filter(x=>x.date);
+    source:x.source||"manual",payer:x.payer||"me",rec:x.recurring_id||null,adjust:x.source==="adjust",memo:x.memo||"",pending:x.status==="pending",merchant:x.merchant||"",conf:x.ai_conf==null?null:Number(x.ai_conf)})).filter(x=>x.date);
   const first=T.length?T.reduce((a,x)=>x.date<a?x.date:a,T[0].date).slice(0,8)+"01":iso(TY,TM,1);
   const R=SCHEMA?recs.map(r=>({id:r.id,name:r.name,amount:Number(r.amount)||0,cycle:r.cycle||"m",day:r.day||10,month:r.month==null?0:r.month,type:r.kind||"bill",cat:r.category_id,payer:r.payer||"me",
       variable:!!r.is_variable,unused:!!r.unused,hist:Array.isArray(r.price_hist)?r.price_hist:[],note:r.note||"",auto:!!r.auto_paid,start:r.start_date||null,
@@ -507,7 +509,8 @@ function fromDB(cats,txs,recs,sett){
   const name=(USER&&USER.user_metadata&&USER.user_metadata.full_name)||((USER&&USER.email)||"").split("@")[0]||"Ty";
   const partner=SCHEMA?(sett&&sett.partner_name?{name:sett.partner_name}:null):(P.partner?{name:P.partner}:null);
   if(SCHEMA&&sett&&sett.lang)LANG=sett.lang==="en"?"pl":sett.lang;
-  return {v:1,cats:C,rec:R,tx:T,partner,me:{name},asked:SCHEMA?((sett&&sett.usage_answers)||{}):P.asked,lang:LANG,first};
+  const INB=T.filter(x=>x.pending);
+  return {v:1,cats:C,rec:R,tx:T.filter(x=>!x.pending),inbox:INB,partner,me:{name},asked:SCHEMA?((sett&&sett.usage_answers)||{}):P.asked,lang:LANG,first};
 }
 function deriveRec(C,T,first){ // before the SQL: DeFin fixed categories shown as recurring payments (read-only)
   return C.filter(c=>c.type==="expense"&&c.fixed&&c.plan>0&&!C.some(k=>k.parent===c.id)).map(c=>{
@@ -800,7 +803,7 @@ function txTable(list,opts){
     return `<tr><td class="n" style="white-space:nowrap;color:var(--ink-2)">${dLabel(x.date)}</td>
     <td><div class="catcell">${emc(c)}<div><b>${esc(p?cn(p)+" · "+cn(c):cn(c))}</b>${x.client?`<span>${esc(x.client)}</span>`:""}</div></div></td>
     <td style="color:var(--ink-2)">${esc(x.note)}${x.memo?` <span class="note">· ${esc(x.memo)}</span>`:""}</td>
-    <td><div style="display:flex;gap:6px;flex-wrap:wrap">${kindTag(x)}${x.source==="telegram"?`<span class="tag tg">${ic("bot")}Telegram</span>`:""}${x.source==="mobile"?`<span class="tag mute">${t("telefon","телефон")}</span>`:""}${x.virtual?`<span class="tag plan">${t("z planu","з плану")}</span>`:""}${x.adjust?`<span class="tag warn" title="${t("Korekta z DeFin: zmiana sumy kategorii za miesiąc","Корекція з DeFin: зміна суми категорії за місяць")}">${t("korekta DeFin","корекція DeFin")}</span>`:""}${who}</div></td>
+    <td><div style="display:flex;gap:6px;flex-wrap:wrap">${kindTag(x)}${x.source==="telegram"?`<span class="tag tg">${ic("bot")}Telegram</span>`:""}${x.source==="mobile"?`<span class="tag mute">${t("telefon","телефон")}</span>`:""}${x.source==="applepay"?`<span class="tag mute">Apple Pay</span>`:""}${x.source==="receipt"?`<span class="tag mute">${t("paragon","чек")}</span>`:""}${x.virtual?`<span class="tag plan">${t("z planu","з плану")}</span>`:""}${x.adjust?`<span class="tag warn" title="${t("Korekta z DeFin: zmiana sumy kategorii za miesiąc","Корекція з DeFin: зміна суми категорії за місяць")}">${t("korekta DeFin","корекція DeFin")}</span>`:""}${who}</div></td>
     <td class="r"><span class="amt ${x.type==="income"?"inc":""}">${x.type==="income"?"+":"−"}${zl(x.amount)}</span></td>
     <td class="r" style="width:76px"><div class="rowact"><button class="ib" data-act="edit-tx" data-id="${x.id}" aria-label="${x.virtual?t("Potwierdź kwotę","Підтвердити суму"):t("Edytuj","Редагувати")}">${ic(x.virtual?"check":"edit")}</button>${x.virtual?`<button class="ib" data-act="edit-rec" data-id="${x.rec}" aria-label="${t("Płatność cykliczna","Циклічна оплата")}" title="${t("Kwota z płatności cyklicznej — zmień albo usuń płatność","Сума з циклічної оплати — зміни або видали оплату")}">${ic("trash")}</button>`:`<button class="ib" data-act="del-tx" data-id="${x.id}" aria-label="${t("Usuń","Видалити")}">${ic("trash")}</button>`}</div></td></tr>`}).join("");
   return `<div class="tw"><table><thead><tr><th>${t("Data","Дата")}</th><th>${t("Kategoria","Категорія")}</th><th>${t("Notatka","Нотатка")}</th><th>${t("Typ","Тип")}</th><th class="r">${t("Kwota","Сума")}</th><th></th></tr></thead><tbody>${rows||`<tr><td colspan="6"><div class="empty">${t("Brak operacji","Немає операцій")}</div></td></tr>`}</tbody></table></div>`;
@@ -821,6 +824,112 @@ function catList(list,prevList,total,goodUp,clickAct){
   return `<div class="list">${list.map(x=>`<div class="li"${clickAct?` data-act="${clickAct}" data-id="${x.c.id}" style="cursor:pointer" title="${t("Pokaż operacje","Показати операції")}"`:""}>${emc(x.c)}<div class="tx"><b>${esc(cn(x.c))}</b><div class="bar1"><i style="width:${Math.max(2,x.v/Math.max(total,1)*100)}%;background:${x.c.color}"></i></div></div><div class="am">${zl(x.v,0)}<small>${prevList?delta(x.v,pm[x.c.id]||0,goodUp):Math.round(x.v/Math.max(total,1)*100)+"%"}</small></div></div>`).join("")}</div>`;
 }
 
+
+/* ============ Inbox (Apple Pay, receipts) ============ */
+const srcName=x=>x.source==="applepay"?"Apple Pay":x.source==="receipt"?t("paragon","чек"):x.source==="telegram"?"Telegram":"";
+function inboxCard(){
+  const n=(S.inbox||[]).length;if(!n)return"";const sum1=sum(S.inbox);
+  return `<div class="card c12" style="border-color:var(--b);background:color-mix(in srgb, var(--tint) 70%, var(--card))"><div class="ch" style="margin:0;align-items:center"><span class="ava" style="width:44px;height:44px;background:var(--b);color:#fff">${ic("bell")}</span>
+    <div class="grow"><h3>${t(`Nowe operacje do sprawdzenia: ${n}`,`Нові операції на перевірку: ${n}`)}</h3><div class="sub">${t("Apple Pay i paragony — sprawdź kategorie. Do potwierdzenia nie wliczają się do sum.","Apple Pay і чеки — перевір категорії. До підтвердження не входять у суми.")} · ${zl(sum1)}</div></div>
+    <button class="btn pri" data-act="inbox">${t("Sprawdź","Перевірити")}</button></div></div>`;
+}
+function inboxDrawer(){
+  F={kind:"inbox"};const L=(S.inbox||[]).slice().sort((a,b)=>a.date<b.date?1:-1);
+  const opts=sel=>catOptions("expense",sel||"");
+  openDrawer(`<div class="dh2"><h2>${t("Do sprawdzenia","На перевірку")}</h2><button class="ib" data-act="close" aria-label="${t("Zamknij","Закрити")}">${ic("x")}</button></div>
+   <div class="db">
+    <p class="hint" style="margin:0">${t("Sprawdź kategorię i potwierdź. Gdy zmienisz kategorię, DeSave zapamięta ją dla tego sklepu.","Перевір категорію і підтверди. Якщо зміниш категорію, DeSave запам'ятає її для цього магазину.")}</p>
+    ${L.map(x=>{const unsure=!x.cat||(x.conf!=null&&x.conf<.6);return `<div class="card" style="padding:14px;box-shadow:none;display:grid;gap:10px" data-inrow="${x.id}">
+      <div style="display:flex;gap:12px;align-items:flex-start"><div style="flex:1;min-width:0"><b style="font-size:16px">${esc(x.note||"—")}</b>
+        <div class="note">${dLabel(x.date)} ${x.date.slice(0,4)} · ${srcName(x)}${x.memo?" · "+esc(x.memo):""}</div></div><div class="amt" style="font-size:18px">−${zl(x.amount)}</div></div>
+      <div style="display:flex;gap:8px;align-items:center"><select class="inp" style="flex:1;min-width:0;font-size:15px;${unsure?"border-color:var(--warn)":""}" data-incat="${x.id}" aria-label="${t("Kategoria","Категорія")}">${x.cat?"":`<option value="">— ${t("wybierz kategorię","обери категорію")} —</option>`}${opts(x.cat)}</select>
+        ${unsure?`<span class="tag warn" title="${t("DeSave nie jest pewien","DeSave не впевнений")}">?</span>`:""}
+        <button class="btn sm good" data-act="in-ok" data-id="${x.id}" aria-label="${t("Potwierdź","Підтвердити")}">${ic("check")}</button><button class="btn sm crit" data-act="in-del" data-id="${x.id}" aria-label="${t("Usuń","Видалити")}">${ic("trash")}</button></div></div>`}).join("")||`<div class="empty">${t("Wszystko sprawdzone","Усе перевірено")} ✓</div>`}
+   </div>
+   <div class="df"><button class="btn" data-act="close">${t("Później","Пізніше")}</button>${L.length?`<button class="btn pri" data-act="in-all">${ic("check")}${t(`Potwierdź wszystkie (${L.length})`,`Підтвердити всі (${L.length})`)}</button>`:""}</div>`);
+}
+async function rememberMerchant(key,cat){
+  if(MODE!=="db"||!INBOX||!key||!cat)return;
+  const {error}=await sb.from("merchant_rules").upsert({user_id:USER.id,merchant_key:key,category_id:cat,updated_at:new Date().toISOString()});if(error)console.warn(error);
+}
+async function confirmInbox(ids){
+  for(const id of ids){const x=S.inbox.find(z=>z.id===id);if(!x)continue;const sel=document.querySelector(`[data-incat="${id}"]`);const cat=(sel&&sel.value)||x.cat;
+    if(!cat)throw new Error(t("Wybierz kategorię dla: ","Обери категорію для: ")+x.note);
+    if(MODE==="db"){const {error}=await sb.from("transactions").update({status:"ok",category_id:cat}).eq("id",id);if(error)throw error;await rememberMerchant(x.merchant,cat)}
+    x.cat=cat;x.pending=false;S.inbox=S.inbox.filter(z=>z.id!==id);S.tx.push(x)}
+}
+/* receipt scan */
+function pickReceipt(){
+  if(MODE!=="db"){toast(t("Skanowanie paragonów działa po zalogowaniu","Сканування чеків працює після входу"));return}
+  if(!INBOX){toast(t("Najpierw uruchom desave-inbox.sql w Supabase","Спершу запусти desave-inbox.sql у Supabase"));return}
+  const i=document.createElement("input");i.type="file";i.accept="image/*";i.addEventListener("change",()=>{const f=i.files&&i.files[0];if(f)scanReceipt(f)});i.click();
+}
+function shrink(file,max){return new Promise((res,rej)=>{const img=new Image();const u=URL.createObjectURL(file);img.onload=()=>{const k=Math.min(1,max/Math.max(img.width,img.height));const c=document.createElement("canvas");c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext("2d").drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL("image/jpeg",.82))};img.onerror=()=>rej(new Error("image"));img.src=u})}
+async function scanReceipt(file){
+  F={kind:"receipt"};
+  openDrawer(`<div class="dh2"><h2>${t("Paragon","Чек")}</h2><button class="ib" data-act="close" aria-label="${t("Zamknij","Закрити")}">${ic("x")}</button></div><div class="db"><div class="empty" style="padding:60px 0"><div class="boot-inline"></div>${t("Czytam paragon…","Читаю чек…")}</div></div>`);
+  try{
+    const image=await shrink(file,1600);
+    const {data,error}=await sb.functions.invoke("desave-ai",{body:{mode:"receipt",image}});
+    if(error){let m=error.message||"";try{const j=await error.context.json();m=j.error||m}catch(_){}throw new Error(m)}
+    receiptDrawer(data);
+  }catch(e){
+    const m=String(e&&e.message||e);
+    const txt=m==="limit"?t("Dzienny limit Groq wyczerpany — spróbuj później albo dodaj ręcznie","Денний ліміт Groq вичерпано — спробуй пізніше або додай вручну")
+      :m==="not_receipt"?t("To nie wygląda na paragon","Це не схоже на чек")
+      :/Failed to send|404|not found/i.test(m)?t("Funkcja desave-ai nie jest jeszcze wdrożona","Функцію desave-ai ще не розгорнуто"):t("Nie udało się odczytać: ","Не вдалося прочитати: ")+m;
+    $("#drawer .db").innerHTML=`<div class="empty" style="padding:40px 0">${esc(txt)}</div>`;
+  }
+}
+function receiptDrawer(d){
+  F={kind:"receipt",d};const g=(d.groups||[]).length?d.groups:[{category_id:null,amount:d.total||0,items:[]}];
+  const sumG=sum(g,x=>x.amount);
+  openDrawer(`<div class="dh2"><h2>${esc(d.merchant||t("Paragon","Чек"))}</h2><button class="ib" data-act="close" aria-label="${t("Zamknij","Закрити")}">${ic("x")}</button></div>
+   <form class="db" id="frm" novalidate>
+    <div class="row2"><div class="fld"><label for="rcDate">${t("Data","Дата")}</label><input id="rcDate" type="date" value="${d.date||todayIso()}"></div>
+    <div class="fld"><label>${t("Suma z paragonu","Сума з чека")}</label><div class="amt" style="font-size:22px;padding:10px 0">${zl(d.total||sumG)}</div></div></div>
+    ${Math.abs((d.total||0)-sumG)>.05&&d.total?`<p class="hint" style="color:var(--warn);margin:0">${t(`Pozycje dają ${zl(sumG)} — popraw kwoty, jeśli trzeba.`,`Позиції дають ${zl(sumG)} — виправ суми, якщо треба.`)}</p>`:""}
+    <p class="hint" style="margin:0">${t("Każda kategoria zapisze się jako osobny wydatek.","Кожна категорія збережеться окремою витратою.")}</p>
+    ${g.map((x,i)=>`<div class="card" style="padding:12px;box-shadow:none;display:grid;gap:8px" data-rg="${i}">
+      <div style="display:flex;gap:8px;align-items:center"><select class="inp" style="flex:1;min-width:0;font-size:15px" data-rgcat="${i}" aria-label="${t("Kategoria","Категорія")}">${x.category_id?"":`<option value="">— ${t("wybierz","обери")} —</option>`}${catOptions("expense",x.category_id||"")}</select>
+      <input class="inp" style="width:110px;font-size:16px;text-align:right" inputmode="decimal" data-rgamt="${i}" value="${String(x.amount).replace(".",",")}" aria-label="${t("Kwota","Сума")}"><button type="button" class="ib" data-act="rg-del" data-i="${i}" aria-label="${t("Usuń","Видалити")}">${ic("x")}</button></div>
+      ${x.items&&x.items.length?`<div class="note">${esc(x.items.slice(0,12).join(", "))}${x.items.length>12?"…":""}</div>`:""}</div>`).join("")}
+   </form>
+   <div class="df"><button class="btn" data-act="close">${t("Anuluj","Скасувати")}</button><button class="btn pri" data-act="rc-save">${ic("check")}${t("Zapisz","Зберегти")}</button></div>`);
+}
+async function saveReceipt(){
+  const d=F.d;const date=$("#rcDate").value||todayIso();const rows=[...document.querySelectorAll("[data-rg]")].map(el=>{const i=el.dataset.rg;return {cat:$(`[data-rgcat="${i}"]`).value,amount:r2(num($(`[data-rgamt="${i}"]`).value)),items:(d.groups[i]&&d.groups[i].items)||[]}}).filter(r=>r.amount>0);
+  if(!rows.length){toast(t("Brak kwot","Немає сум"));return}
+  if(rows.some(r=>!r.cat)){toast(t("Wybierz kategorie","Обери категорії"));return}
+  closeDrawer();
+  act(async()=>{
+    for(const r of rows){const row={type:"expense",amount:r.amount,category_id:r.cat,note:d.merchant||t("Paragon","Чек"),memo:r.items.join(", ").slice(0,200),client:"",occurred_at:date,source:"receipt",status:"ok",merchant:d.merchant_key||null};
+      if(SCHEMA)row.payer="me";
+      const {data,error}=await sb.from("transactions").insert(row).select("id").single();if(error)throw error;
+      S.tx.push({id:data.id,date,type:"expense",amount:r.amount,cat:r.cat,note:row.note,memo:row.memo,client:"",source:"receipt",payer:"me",rec:null})}
+    const big=rows.slice().sort((a,b)=>b.amount-a.amount)[0];await rememberMerchant(d.merchant_key,big.cat);
+  },t(`Zapisano wydatków: ${rows.length}`,`Збережено витрат: ${rows.length}`));
+}
+/* Apple Pay shortcut setup */
+let APPLE={token:null,loaded:false};
+async function loadToken(create){
+  const r=await sb.from("ingest_tokens").select("token").maybeSingle();if(r.error)throw r.error;APPLE.token=r.data&&r.data.token;APPLE.loaded=true;
+  if(!APPLE.token&&create){const tok=[...crypto.getRandomValues(new Uint8Array(24))].map(b=>b.toString(16).padStart(2,"0")).join("");
+    const {error}=await sb.from("ingest_tokens").upsert({user_id:USER.id,token:tok,created_at:new Date().toISOString()});if(error)throw error;APPLE.token=tok}
+}
+const ingestURL=()=>SB_URL+"/functions/v1/desave-ingest?token="+APPLE.token;
+function appleCard(){
+  if(MODE!=="db")return"";
+  if(!INBOX)return `<div class="card c12"><h3>Apple Pay → DeSave</h3><div class="sub">${t("Uruchom plik desave-inbox.sql w Supabase, aby włączyć Apple Pay, paragony i skrzynkę do sprawdzenia.","Запусти файл desave-inbox.sql у Supabase, щоб увімкнути Apple Pay, чеки і «Вхідні» на перевірку.")}</div></div>`;
+  return `<div class="card c12"><div class="ch"><span class="ava" style="width:44px;height:44px">${ic("wallet")}</span><div class="grow"><h3>Apple Pay → DeSave</h3><div class="sub">${t("Płatność kartą z Wallet trafia do „Do sprawdzenia” z podpowiedzianą kategorią.","Оплата карткою з Wallet потрапляє в «На перевірку» з підказаною категорією.")}</div></div></div>
+   ${APPLE.token?`<div class="fld"><label>${t("Twój prywatny link (nikomu nie wysyłaj)","Твоє приватне посилання (нікому не надсилай)")}</label><div style="display:flex;gap:8px;flex-wrap:wrap"><input class="inp" style="flex:1;min-width:240px;font-size:13px;font-family:ui-monospace,Menlo,monospace" readonly value="${esc(ingestURL())}" id="ingUrl"><button class="btn" data-act="ing-copy">${ic("copy")}${t("Kopiuj","Копіювати")}</button><button class="btn" data-act="ing-test">${t("Wyślij test","Надіслати тест")}</button><button class="btn ghost" data-act="ing-new">${t("Nowy link","Нове посилання")}</button></div></div>
+   <div class="stepper" style="margin-top:16px">
+    <div>${t("Na iPhonie otwórz <b>Skróty → Automatyzacja → +</b> i wybierz <b>Transakcja</b> (Wallet). Zaznacz swoje karty i <b>Uruchom natychmiast</b>.","На iPhone відкрий <b>Команди → Автоматизація → +</b> і вибери <b>Транзакція</b> (Wallet). Познач свої картки і <b>Запускати одразу</b>.")}</div>
+    <div>${t("Dodaj akcję <b>Pobierz zawartość URL</b>, wklej link powyżej, metoda <b>POST</b>, treść <b>JSON</b>.","Додай дію <b>Отримати вміст URL</b>, встав посилання вище, метод <b>POST</b>, тіло <b>JSON</b>.")}</div>
+    <div>${t("Dodaj pola JSON: <code>amount</code> = <b>Kwota</b>, <code>merchant</code> = <b>Sprzedawca</b>, <code>card</code> = <b>Karta</b> (zmienne z „Dane wejściowe skrótu”).","Додай поля JSON: <code>amount</code> = <b>Сума</b>, <code>merchant</code> = <b>Продавець</b>, <code>card</code> = <b>Картка</b> (змінні з «Вхідні дані команди»).")}</div>
+    <div>${t("Zapłać telefonem — operacja pojawi się w DeSave w „Do sprawdzenia”.","Заплати телефоном — операція з'явиться в DeSave у «На перевірку».")}</div></div>`
+   :`<button class="btn pri" data-act="ing-make">${t("Utwórz link dla Skrótów","Створити посилання для «Команд»")}</button>`}</div>`;
+}
 /* ============ pages ============ */
 const PAGES={
  overview:{t:()=>t("Przegląd","Огляд"),s:()=>t(`Cześć, ${S.me.name} — Twoje finanse za ${MON.pl[V.m]} ${V.y}`,`Привіт, ${S.me.name} — твої фінанси за ${MON.uk[V.m]} ${V.y}`),r:pOverview},
@@ -844,6 +953,7 @@ function pOverview(){
   const ditems=topN.map(x=>({name:cn(x.c),v:x.v,color:x.c.color}));if(rest>0)ditems.push({name:t("Pozostałe","Інше"),v:rest,color:"var(--line-2)"});
   const recent=s.list.slice().sort((a,b)=>a.date<b.date?1:-1);
   return `<div class="grid">
+   ${inboxCard()}
    ${dupBanner()}
    <div class="card hero c6">
      <div class="eye">${t("Saldo","Баланс")} · ${MON[LANG][m]} ${y}</div>
@@ -907,6 +1017,7 @@ function pExpenses(){
   const fl=filterList(exp,V.fl);
   const days=isCur(y,m)?TD:dim(y,m);
   return `<div class="grid">
+   ${inboxCard()}
    ${kpi(t("Wydane w miesiącu","Витрачено за місяць"),money(s.exp),delta(s.exp,ps.exp,false)+" "+(isCur(y,m)?t("vs te same dni","vs ті самі дні"):t("vs poprzedni","vs минулий")),"expenses","b")}
    ${kpi(t("Opłaty cykliczne","Циклічні оплати"),money(s.bill),t("kredyt, media, ZUS, telefon","кредит, комуналка, ZUS, телефон"),"subs","b")}
    ${kpi(t("Subskrypcje","Підписки"),money(s.sub),`<button class="btn sm ghost" style="padding:2px 6px" data-act="nav" data-p="subs">${t("szczegóły","деталі")} ${ic("right")}</button>`,"tag","v")}
@@ -1184,6 +1295,7 @@ function reconCard(){
     </tbody></table></div></div>`;
 }
 function pSettings(){
+  if(MODE==="db"&&INBOX&&!APPLE.loaded){APPLE.loaded=true;loadToken(false).then(()=>{if(V.page==="settings")render()}).catch(()=>{})}
   const nTg=S.tx.filter(x=>x.source==="telegram").length,nReal=S.tx.filter(x=>!x.adjust).length;
   const db=MODE==="db";
   const status=db?(SCHEMA?`<span class="tag good">${ic("check")}${t("Połączono","Підключено")}</span>`:`<span class="tag warn">${t("Potrzebny SQL","Потрібен SQL")}</span>`):`<span class="tag warn">${t("Tryb przykładu","Режим прикладу")}</span>`;
@@ -1206,6 +1318,7 @@ function pSettings(){
      <h3 style="margin-top:22px">${t("Język","Мова")}</h3>
      <div class="seg" style="margin-top:8px">${[["pl","Polski"],["uk","Українська"]].map(([k,l])=>`<button class="${LANG===k?"on":""}" data-act="lang" data-v="${k}">${l}</button>`).join("")}</div>
      <p class="note" style="margin-top:16px"><a href="/?m=1" data-act="to-mobile">${t("Otwórz wersję mobilną","Відкрити мобільну версію")}</a> · ${t("na telefonie zaloguj się w Profilu, aby mieć te same dane","на телефоні увійди в «Профілі», щоб мати ті самі дані")}</p></div>
+   ${appleCard()}
    ${reconCard()}
    <div class="card c6"><h3>${t("Podatki","Податки")}</h3><div class="sub">${t("Które kategorie odejmować w „Czystym dochodzie”","Які категорії віднімати в «Чистому доході»")}</div>
      ${S.cats.filter(c=>c.type==="expense"&&!c.parent).map(c=>`<label class="check"><input type="checkbox" data-act="tax-cat" data-id="${c.id}" ${c.tax?"checked":""}> ${esc(c.emoji)} ${esc(cn(c))}</label>`).join("")||`<div class="empty">—</div>`}</div>
@@ -1221,7 +1334,7 @@ function renderShell(){
   document.documentElement.lang=LANG==="uk"?"uk":"pl";
   $("#brandSub").textContent=t("Twoje finanse","Твої фінанси");
   const n=asks().length;
-  const items=[["overview"],["income"],["expenses"],["subs",n],["calendar"],["analysis"],["cats"],["settings"]];
+  const items=[["overview",(S.inbox||[]).length],["income"],["expenses"],["subs",n],["calendar"],["analysis"],["cats"],["settings"]];
   $("#nav").innerHTML=`<div class="lbl">${t("Menu","Меню")}</div>`+items.map(([k,c])=>`<button class="${V.page===k?"on":""}" data-act="nav" data-p="${k}" aria-label="${PAGES[k].t()}">${ic(k)}<span>${PAGES[k].t()}</span>${c?`<span class="cnt">${c}</span>`:""}</button>`).join("");
   $("#conn").innerHTML=MODE==="db"?`<span class="dot" style="background:${SCHEMA?"var(--good)":"var(--warn)"};box-shadow:0 0 0 4px ${SCHEMA?"var(--good-soft)":"var(--warn-soft)"}"></span><div><b>DeFin · Supabase</b><span>${SCHEMA?t("połączono","підключено"):t("potrzebny SQL","потрібен SQL")}</span></div>`:`<span class="dot"></span><div><b>${t("Przykład","Приклад")}</b><span>${t("bez logowania","без входу")}</span></div>`;
   $("#conn").setAttribute("data-act","nav");$("#conn").setAttribute("data-p","settings");$("#conn").style.cursor="pointer";
@@ -1236,7 +1349,7 @@ function renderTop(){
    <div class="pill">${[["pl","PL"],["uk","UA"]].map(([k,l])=>`<button class="${LANG===k?"on":""}" data-act="lang" data-v="${k}">${l}</button>`).join("")}</div>
    ${MODE==="db"?`<div class="pill"><button data-act="reload" aria-label="${t("Odśwież dane","Оновити дані")}" title="${t("Odśwież dane","Оновити дані")}"><svg class="i" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></button></div>`:""}
    <div class="addwrap"><button class="btn pri" data-act="add-menu" aria-expanded="${V.addOpen}">${ic("plus")}${t("Dodaj","Додати")}</button>${V.addOpen?`<div class="menu">
-     ${[["expense","expenses","var(--tint)","var(--b)",t("Wydatek","Витрата"),t("zakupy, kawiarnia, paliwo","покупки, кафе, пальне")],["income","income","var(--good-soft)","var(--good)",t("Dochód","Дохід"),t("wynagrodzenie, klient","зарплата, клієнт")],["rec-bill","subs","var(--tint)","var(--b)",t("Opłata cykliczna","Циклічна оплата"),t("czynsz, kredyt, media","оренда, кредит, комуналка")],["rec-sub","tag","var(--violet-soft)","var(--violet)",t("Subskrypcja","Підписка"),t("Netflix, chmura, siłownia","Netflix, хмара, спортзал")]].map(([k,i,bg,fg,l,s])=>`<button data-act="add" data-k="${k}"><span class="ic" style="background:${bg};color:${fg}">${ic(i)}</span><span><b>${l}</b><small>${s}</small></span></button>`).join("")}</div>`:""}</div></div>`;
+     ${[["expense","expenses","var(--tint)","var(--b)",t("Wydatek","Витрата"),t("zakupy, kawiarnia, paliwo","покупки, кафе, пальне")],["income","income","var(--good-soft)","var(--good)",t("Dochód","Дохід"),t("wynagrodzenie, klient","зарплата, клієнт")],["rec-bill","subs","var(--tint)","var(--b)",t("Opłata cykliczna","Циклічна оплата"),t("czynsz, kredyt, media","оренда, кредит, комуналка")],["rec-sub","tag","var(--violet-soft)","var(--violet)",t("Subskrypcja","Підписка"),t("Netflix, chmura, siłownia","Netflix, хмара, спортзал")],["receipt","copy","var(--warn-soft)","var(--warn)",t("Skanuj paragon","Сканувати чек"),t("zdjęcie → wydatki według kategorii","фото → витрати за категоріями")]].map(([k,i,bg,fg,l,s])=>`<button data-act="add" data-k="${k}"><span class="ic" style="background:${bg};color:${fg}">${ic(i)}</span><span><b>${l}</b><small>${s}</small></span></button>`).join("")}</div>`:""}</div></div>`;
 }
 function render(){if(!S)return;renderShell();renderTop();$("#page").innerHTML=PAGES[V.page].r()}
 
@@ -1287,6 +1400,7 @@ function catForm(c){
 const num=v=>parseFloat(String(v||"").replace(/\s/g,"").replace(",","."));
 function formSave(){
   if(!F)return;
+  if(F.kind==="receipt"){if(F.d)saveReceipt();return}
   if(F.kind==="tx"){const a=num($("#fAmt").value);if(!(a>0)){toast(t("Podaj kwotę","Вкажи суму"));$("#fAmt").focus();return}
     const o={type:F.type,amount:r2(a),cat:$("#fCat").value,date:$("#fDate").value||todayIso(),note:$("#fNote").value.trim(),client:$("#fClient")?$("#fClient").value.trim():"",payer:F.payer||"me"};
     if(F.rec)o.rec=F.rec;
@@ -1337,7 +1451,7 @@ document.addEventListener("click",e=>{
    case"bar-month":{const k=11-(+d.i);const n=addM(V.y,V.m,-k);V.y=n.y;V.m=n.m;render();break}
    case"lang":LANG=d.v;S.lang=LANG;render();W.settings({lang:LANG}).catch(()=>{});break;
    case"add-menu":V.addOpen=!V.addOpen;renderTop();break;
-   case"add":V.addOpen=false;renderTop();if(d.k==="expense"||d.k==="income")txForm({type:d.k,date:d.date});else{if(MODE==="db"&&!SCHEMA){toast(NEED_SQL());return}recForm({type:d.k==="rec-sub"?"sub":"bill",cycle:"m"})}break;
+   case"add":V.addOpen=false;if(d.k==="receipt"){pickReceipt();renderTop();break}renderTop();if(d.k==="expense"||d.k==="income")txForm({type:d.k,date:d.date});else{if(MODE==="db"&&!SCHEMA){toast(NEED_SQL());return}recForm({type:d.k==="rec-sub"?"sub":"bill",cycle:"m"})}break;
    case"edit-tx":{const x=TX.find(z=>z.id===d.id);if(!x)return;if(x.virtual){txForm({type:"expense",amount:x.amount,cat:x.cat,date:x.date,note:x.note,rec:x.rec,planned:true})}else txForm(x);break}
    case"del-tx":{const x=S.tx.find(z=>z.id===d.id);if(!x)return;act(()=>W.txDel(d.id),t("Usunięto: ","Видалено: ")+zl(x.amount));break}
    case"edit-rec":recForm(rec(d.id));break;
@@ -1359,6 +1473,16 @@ document.addEventListener("click",e=>{
    case"flow":V.flow=d.v;render();break;
    case"fl-kind":V.fl.kind=d.v;render();break;
    case"fi-who":V.fi.who=d.v;render();break;
+   case"inbox":inboxDrawer();break;
+   case"in-ok":{const id=d.id;act(()=>confirmInbox([id]),t("Potwierdzono","Підтверджено")).then(()=>{if((S.inbox||[]).length)inboxDrawer();else closeDrawer()});break}
+   case"in-all":{const ids=(S.inbox||[]).map(x=>x.id);act(()=>confirmInbox(ids),t(`Potwierdzono: ${ids.length}`,`Підтверджено: ${ids.length}`)).then(()=>{if((S.inbox||[]).length)inboxDrawer();else closeDrawer()});break}
+   case"in-del":{const id=d.id;act(async()=>{if(MODE==="db"){const {error}=await sb.from("transactions").delete().eq("id",id);if(error)throw error}S.inbox=S.inbox.filter(z=>z.id!==id)},t("Usunięto","Видалено")).then(()=>{if((S.inbox||[]).length)inboxDrawer();else closeDrawer()});break}
+   case"rc-save":saveReceipt();break;
+   case"rg-del":{const el=document.querySelector(`[data-rg="${d.i}"]`);el&&el.remove();break}
+   case"ing-make":act(()=>loadToken(true),t("Link gotowy","Посилання готове"));break;
+   case"ing-new":{if(b.dataset.sure!=="1"){b.dataset.sure="1";b.textContent=t("Stary link przestanie działać — kliknij jeszcze raz","Старе посилання перестане працювати — натисни ще раз");return}act(async()=>{await sb.from("ingest_tokens").delete().eq("user_id",USER.id);APPLE.token=null;await loadToken(true)},t("Nowy link gotowy — zaktualizuj go w Skrótach","Нове посилання готове — онови його в «Командах»"));break}
+   case"ing-copy":{const v=ingestURL();try{navigator.clipboard.writeText(v).then(()=>toast(t("Skopiowano","Скопійовано")),()=>{$("#ingUrl").select();toast(t("Zaznaczono — skopiuj ręcznie","Виділено — скопіюй вручну"))})}catch(_){ $("#ingUrl").select()}break}
+   case"ing-test":act(async()=>{const r=await fetch(ingestURL(),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({amount:"1,00",merchant:"Test DeSave",card:"test"})});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||("HTTP "+r.status));await loadDB()},t("Test wysłany — zobacz „Do sprawdzenia”","Тест надіслано — глянь «На перевірку»"));break;
    case"dup-show":dupDrawer();break;
    case"dup-del":{if(b.dataset.sure!=="1"){b.dataset.sure="1";$("#dupN").textContent=t("Na pewno? Kliknij jeszcze raz","Точно? Натисни ще раз");return}
      const ids=[...document.querySelectorAll("#drawer [data-dup]:checked")].map(i=>i.dataset.dup);closeDrawer();

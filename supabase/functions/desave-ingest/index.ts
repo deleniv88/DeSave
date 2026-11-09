@@ -31,8 +31,9 @@ Deno.serve(async (req) => {
     const token = String(p.token || "");
     if (token.length < 20) return out({ error: "token" }, 401);
     const amount = parseAmount(p.amount);
-    const merchant = String(p.merchant || p.name || "").trim().slice(0, 80);
-    if (!amount || !merchant) return out({ error: "amount and merchant are required" }, 400);
+    // some banks send no shop name to Wallet: keep the payment anyway, the name can be fixed in the Inbox
+    const merchant = (String(p.merchant || p.name || "").trim() || String(p.card || "").trim() || "Apple Pay").slice(0, 80);
+    if (!amount) return out({ error: "amount is required" }, 400);
 
     const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     const { data: tk } = await sb.from("ingest_tokens").select("user_id").eq("token", token).maybeSingle();

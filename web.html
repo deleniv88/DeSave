@@ -150,6 +150,9 @@ table{width:100%;border-collapse:collapse;min-width:640px}
 th{font-size:12.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
 td{padding:11px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
 tr:last-child td{border-bottom:0}
+tr.dayh td{padding:16px 10px 6px;border-bottom:1px solid var(--line);background:none}
+.dayh .dh{font-weight:700;font-size:14px;color:var(--ink)}.dayh .dh-v{color:var(--ink-3);font-weight:600;font-size:14px;font-family:var(--f-num);white-space:nowrap}
+tr.dayh:first-child td{padding-top:6px}
 tbody tr:hover{background:var(--card-2)}
 td.r,th.r{text-align:right}
 .catcell{display:flex;align-items:center;gap:10px;min-width:0}
@@ -460,6 +463,7 @@ function seed(){
 }
 function priceAt(r,date){const h=(r.hist||[]).slice().sort((a,b)=>a.to<b.to?-1:1);for(const x of h){if(date<x.to)return x.a}return r.amount}
 
+let BYDAY=true;try{BYDAY=localStorage.getItem("desave-web-byday")!=="0"}catch(_){}
 const V={page:"overview",y:TY,m:TM,fl:{q:"",cat:"",kind:"all"},fi:{q:"",cat:""},an:{mode:"exp",per:"m",y:TY},flow:"all",calSel:TD,addOpen:false};
 try{const h=location.hash.slice(1);if(["overview","income","expenses","subs","calendar","analysis","cats","settings"].includes(h))V.page=h}catch(e){}
 /* ============ backend (DeFin Supabase) ============ */
@@ -798,9 +802,14 @@ function kpi(label,val,sub,icon,tone){
 }
 function txTable(list,opts){
   opts=opts||{};
-  const rows=list.slice(0,opts.limit||9999).map(x=>{const c=cat(x.cat),p=c.parent?cat(c.parent):null;
+  const L=list.slice(0,opts.limit||9999);
+  const dayTot={};if(opts.days)L.forEach(x=>{dayTot[x.date]=(dayTot[x.date]||0)+(x.type==="income"?x.amount:-x.amount)});
+  const dayHead=ds=>{const d=pd(ds),k=Math.round((new Date(TY,TM,TD)-d)/864e5);const w=k===0?t("Dzisiaj","Сьогодні"):k===1?t("Wczoraj","Вчора"):cap(d.toLocaleDateString(LANG==="uk"?"uk-UA":"pl-PL",{weekday:"long"}));const v=dayTot[ds];
+    return `<tr class="dayh"><td colspan="4"><b class="dh">${w}, ${dLabel(ds)}</b></td><td class="r"><span class="dh-v">${v<0?"−":"+"}${zl(Math.abs(v))}</span></td><td></td></tr>`};
+  let lastD=null;
+  const rows=L.map(x=>{const c=cat(x.cat),p=c.parent?cat(c.parent):null;const head=opts.days&&x.date!==lastD?dayHead(x.date):"";lastD=x.date;
     const who=x.payer==="partner"&&S.partner?`<span class="tag mute">${esc(S.partner.name)}</span>`:"";
-    return `<tr><td class="n" style="white-space:nowrap;color:var(--ink-2)">${dLabel(x.date)}</td>
+    return `${head}<tr><td class="n" style="white-space:nowrap;color:var(--ink-2)">${opts.days?"":dLabel(x.date)}</td>
     <td><div class="catcell">${emc(c)}<div><b>${esc(p?cn(p)+" · "+cn(c):cn(c))}</b>${x.client?`<span>${esc(x.client)}</span>`:""}</div></div></td>
     <td style="color:var(--ink-2)">${esc(x.note)}${x.memo?` <span class="note">· ${esc(x.memo)}</span>`:""}</td>
     <td><div style="display:flex;gap:6px;flex-wrap:wrap">${kindTag(x)}${x.source==="telegram"?`<span class="tag tg">${ic("bot")}Telegram</span>`:""}${x.source==="mobile"?`<span class="tag mute">${t("telefon","телефон")}</span>`:""}${x.source==="applepay"?`<span class="tag mute">Apple Pay</span>`:""}${x.source==="receipt"?`<span class="tag mute">${t("paragon","чек")}</span>`:""}${x.virtual?`<span class="tag plan">${t("z planu","з плану")}</span>`:""}${x.adjust?`<span class="tag warn" title="${t("Korekta z DeFin: zmiana sumy kategorii za miesiąc","Корекція з DeFin: зміна суми категорії за місяць")}">${t("korekta DeFin","корекція DeFin")}</span>`:""}${who}</div></td>
@@ -1036,8 +1045,9 @@ function pExpenses(){
       <label class="search">${ic("search")}<input data-f="fl.q" value="${esc(V.fl.q)}" placeholder="${t("Szukaj…","Пошук…")}" aria-label="${t("Szukaj","Пошук")}"></label>
       <select class="inp" data-f="fl.cat" aria-label="${t("Kategoria","Категорія")}">${catOptions("expense",V.fl.cat,true)}</select>
       <div class="seg">${[["all",t("Wszystkie","Усі")],["bill",t("Cykliczne","Циклічні")],["sub",t("Subskrypcje","Підписки")],["var",t("Zmienne","Змінні")]].map(([k,l])=>`<button class="${V.fl.kind===k?"on":""}" data-act="fl-kind" data-v="${k}">${l}</button>`).join("")}</div>
+      <div class="seg" role="group" aria-label="${t("Widok","Вигляд")}">${[[true,t("Po dniach","По днях")],[false,t("Lista","Список")]].map(([k,l])=>`<button class="${BYDAY===k?"on":""}" data-act="by-day" data-v="${k?1:0}">${l}</button>`).join("")}</div>
      </div></div>
-     ${txTable(fl)}
+     ${txTable(fl,{days:BYDAY})}
      <div class="tfoot"><span>${fl.length} ${t("operacji","операцій")}</span><span>${t("Razem","Разом")}: <b>−${zl(sum(fl))}</b></span></div></div>
   </div>`;
 }
@@ -1472,6 +1482,7 @@ document.addEventListener("click",e=>{
    case"toggle-unused":{const r=rec(d.id);const v=!r.unused;act(()=>W.unused(r,v),v?t("Oznaczono jako nieużywana","Позначено як непотрібну"):t("Znów aktywna","Знову активна"));break}
    case"flow":V.flow=d.v;render();break;
    case"fl-kind":V.fl.kind=d.v;render();break;
+   case"by-day":BYDAY=d.v==="1";try{localStorage.setItem("desave-web-byday",d.v)}catch(_){}render();break;
    case"fi-who":V.fi.who=d.v;render();break;
    case"inbox":inboxDrawer();break;
    case"in-ok":{const id=d.id;act(()=>confirmInbox([id]),t("Potwierdzono","Підтверджено")).then(()=>{if((S.inbox||[]).length)inboxDrawer();else closeDrawer()});break}

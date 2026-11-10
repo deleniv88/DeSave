@@ -156,13 +156,14 @@ button{cursor:pointer;background:none;border:0}
 .sh .meta{font-size:12.5px;color:var(--ink-3);font-weight:500}
 
 /* rows on one continuous panel */
-.rows{display:grid;background:var(--glass);-webkit-backdrop-filter:blur(20px) saturate(150%);backdrop-filter:blur(20px) saturate(150%);border:1px solid var(--edge);border-radius:var(--r-xl);padding:4px 14px;box-shadow:var(--inset)}
+.rows{display:grid;grid-template-columns:minmax(0,1fr);background:var(--glass);-webkit-backdrop-filter:blur(20px) saturate(150%);backdrop-filter:blur(20px) saturate(150%);border:1px solid var(--edge);border-radius:var(--r-xl);padding:4px 14px;box-shadow:var(--inset)}
 .rows>.row+.row{border-top:1px solid var(--line)}
 .row{display:flex;align-items:center;gap:12px;padding:13px 2px;background:none;border:0;text-align:left;width:100%}
 .row.solo{background:var(--row);border:1px solid var(--edge);border-radius:var(--r-lg);padding:12px}
 .row .main{flex:1;min-width:0}
 .row .name{display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px;min-width:0}
 .row .name span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .main,.row .sub{display:block}
 .row .sub{font-size:12.5px;color:var(--ink-3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row .amt{text-align:right;flex:none}
 .row .amt .v{font-family:var(--f-num);font-weight:700;font-size:16px;letter-spacing:-.01em}
@@ -552,6 +553,7 @@ body.dark .field textarea{background:rgba(255,255,255,.06);border-color:rgba(255
 .cat .cd.up{background:rgba(229,72,77,.12);color:#E5484D}.cat .cd.down{background:rgba(31,163,122,.13);color:#1FA37A}
 .cat .pc{color:var(--ink-3);font-weight:500;margin-left:2px}
 body.dark .cat .cd{background:rgba(255,255,255,.08)}
+.dayh{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:14px 2px 6px;font-size:12.5px;font-weight:700;color:var(--ink-2);border-bottom:1px solid var(--line)}.dayh:first-child{padding-top:4px}.dayh .num{font-family:var(--f-num);color:var(--ink-3)}
 .grp-h{display:flex;justify-content:space-between;align-items:baseline;margin:18px 2px 8px;font-family:var(--f-display);font-weight:700;font-size:16px}.grp-h .num{font-family:var(--f-num);font-size:14px;color:var(--ink-2)}
 .an-split{border-radius:var(--r-xl);padding:16px;margin-top:14px;display:grid;gap:10px}
 .sbar{display:flex;height:12px;border-radius:99px;overflow:hidden;background:rgba(36,37,39,.08);gap:2px}.sbar span{display:block;height:100%}
@@ -916,11 +918,19 @@ function row(p,o){
     <span class="main"><span class="name"><span>${esc(pname(p))}</span>${dueChip(p)}${p.unused?`<span class="chip grey">${t("unused")}</span>`:""}</span><span class="sub">${subtxt}</span></span>
     <span class="amt">${amtHTML(pln(p))}<span class="p">${right}</span></span></button>`;
 }
+/* transactions grouped by day: header "Today, 10 Nov · 123 zł" then the rows of that day */
+function txDays(list){
+  const tot={}; list.forEach(x=>{ const k=iso(x.d); tot[k]=(tot[k]||0)+x.amt; });
+  const td=today(), y=new Date(td.getFullYear(),td.getMonth(),td.getDate()-1);
+  const head=d=>{ const k=iso(d), w=k===iso(td)?t("today"):k===iso(y)?({pl:"wczoraj",uk:"вчора",en:"yesterday"}[S.lang]||"wczoraj"):d.toLocaleDateString(loc(),{weekday:"long"});
+    return `<div class="dayh"><span>${w.charAt(0).toUpperCase()+w.slice(1)}, ${dShort(d)}</span><span class="num">${S.profile.hide?"••• zł":money(tot[k],tot[k]%1?2:0)}</span></div>`; };
+  let last=""; return list.map(x=>{ const k=iso(x.d), h=k!==last?head(x.d):""; last=k; return h+txRow(Object.assign({},x,{noDate:true})); }).join("");
+}
 function txRow(x){
   if(x.kind==="rec"){ const p=x.p;
-    return `<button type="button" class="row" data-open="${p.id}">${tile(p)}<span class="main"><span class="name"><span>${esc(pname(p))}</span></span><span class="sub"><span class="rec-dot${isSub(p)?" sub":""}"></span>${isSub(p)?t("rec_sub"):t("rec_bill")} · ${dShort(x.d)}</span></span><span class="amt">${amtHTML(x.amt)}</span></button>`; }
+    return `<button type="button" class="row" data-open="${p.id}">${tile(p)}<span class="main"><span class="name"><span>${esc(pname(p))}</span></span><span class="sub"><span class="rec-dot${isSub(p)?" sub":""}"></span>${isSub(p)?t("rec_sub"):t("rec_bill")}${x.noDate?"":" · "+dShort(x.d)}</span></span><span class="amt">${amtHTML(x.amt)}</span></button>`; }
   const e=x.e, who=hasPartner()?` · ${esc(memberName(e.payer))}`:"";
-  return `<button type="button" class="row" data-exp="${e.id}">${tile({name:e.name,cat:e.cat})}<span class="main"><span class="name"><span>${esc(e.name)}</span></span><span class="sub">${catName(e.cat)} · ${dShort(x.d)}${who}${e.note?` · <span class="note-inline">${esc(e.note)}</span>`:""}</span></span><span class="amt">${amtHTML(x.amt)}</span></button>`;
+  return `<button type="button" class="row" data-exp="${e.id}">${tile({name:e.name,cat:e.cat})}<span class="main"><span class="name"><span>${esc(e.name)}</span></span><span class="sub">${catName(e.cat)}${x.noDate?"":" · "+dShort(x.d)}${who}${e.note?` · <span class="note-inline">${esc(e.note)}</span>`:""}</span></span><span class="amt">${amtHTML(x.amt)}</span></button>`;
 }
 function memberSeg(){
   if(!hasPartner()) return "";
@@ -986,7 +996,7 @@ function viewHomeC(){
     const bills=scoped().filter(p=>!isSub(p)).map(p=>({p,d:nextDue(p)})).sort((a,b)=>a.d-b.d).slice(0,3);
     body=`${bills.length?`<div class="sh"><h2>${t("next_bills")}</h2><button type="button" class="more" data-act="allExp">${t("see_all")} ${svg(UI.chev,2.4)}</button></div><div class="rows">${bills.map(x=>row(x.p)).join("")}</div>`:""}
     <div class="sh"><span class="meta">${t("n_tx",{n:all.length})}</span><button type="button" class="more" data-act="addExp">${t("add_exp")} ${svg(UI.plus,2.4)}</button></div>
-    <div class="rows">${all.length?all.slice(0,8).map(txRow).join(""):`<div class="empty">${t("no_exp")}</div>`}</div>
+    <div class="rows">${all.length?txDays(all.slice(0,8)):`<div class="empty">${t("no_exp")}</div>`}</div>
     ${all.length>8?`<button type="button" class="btn soft" style="width:100%;margin-top:10px" data-act="allExp">${t("see_all")}</button>`:""}`;
   } else {
     const x=today(), monthAll=monthCharges(true,isSub), mTot=monthAll.reduce((a,z)=>a+z.amt,0), mPaid=paidSub.reduce((a,z)=>a+z.amt,0);
@@ -1028,7 +1038,7 @@ function expList(){
   const all=[...monthCharges(),...monthExpenses()].sort((a,b)=>b.d-a.d), sum=all.reduce((a,z)=>a+z.amt,0);
   const bills=scoped().filter(p=>!isSub(p)).sort((a,b)=>nextDue(a)-nextDue(b));
   return `${bills.length?`<div class="grp-h"><span>${t("bills_h")}</span><span class="num">${money(bills.reduce((a,p)=>a+monthly(p),0),0)} ${t("per_short")}</span></div><div class="rows">${bills.map(p=>row(p)).join("")}</div>`:""}<div class="sh" style="margin-top:18px"><span class="meta">${t("spent_m",{m:monthName()})} · ${t("n_tx",{n:all.length})}</span><span class="num" style="font-weight:700">${money(sum,0)}</span></div>
-  <div class="rows">${all.length?all.map(txRow).join(""):`<div class="empty">${t("no_exp")}</div>`}</div>
+  <div class="rows">${all.length?txDays(all):`<div class="empty">${t("no_exp")}</div>`}</div>
   <button type="button" class="btn primary" style="width:100%;margin-top:12px" data-act="addExp">${svg(UI.plus,2.4)}${t("add_exp")}</button>`;
 }
 function viewPayments(){

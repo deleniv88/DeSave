@@ -1453,7 +1453,7 @@ function openProfile(scroll){
     <div class="field"><span style="font-size:12.5px;font-weight:600;color:var(--ink-2)">${t("theme")}</span><div class="langseg" role="group">${[["light",t("th_light")],["dark",t("th_dark")],["auto",t("th_auto")]].map(([v,l])=>`<button type="button" data-pftheme="${v}" aria-pressed="${pr.theme===v}">${l}</button>`).join("")}</div></div>
     <div class="field"><label for="pf-remind">${t("p_remind")}</label><select id="pf-remind">${REMIND_OPTS.map(v=>`<option value="${v}" ${v===pr.remind?"selected":""}>${remindLabel(v)}</option>`).join("")}</select></div>
     <section class="card glass" style="padding-block:4px">
-      <div class="setrow"><div><b>${t("notif")}</b><p>${t("notif_t")}</p></div>${sw("pf-notif",pr.notif,t("notif"))}</div>
+      <input type="checkbox" id="pf-notif" hidden ${pr.notif?"checked":""}><!-- old local toggle; real push switch is the "Push reminders" card at the top of Profile -->
       <div class="setrow"><div><b>${t("hide")}</b><p>${t("hide_t")}</p></div>${sw("pf-hide",pr.hide,t("hide"))}</div>
     </section>
     <button class="btn primary" type="submit">${t("save")}</button>

@@ -28,6 +28,7 @@ async function config(): Promise<Cfg> {
 }
 
 type Sub = { id: string; user_id: string; endpoint: string; p256dh: string; auth: string; lang: string | null };
+// iOS always shows the title, then "from DeSave", then the body: titles never repeat the app name.
 // Encrypts the message for one phone and posts it to Apple / Google / Mozilla push service.
 async function sendTo(sub: Sub, payload: unknown, cfg: Cfg): Promise<number> {
   const d = webpush.generateRequestDetails(
@@ -148,7 +149,7 @@ Deno.serve(async (req) => {
       let ok = 0;
       for (const s of (subs ?? []) as Sub[]) {
         const l = s.lang || "pl";
-        const st = await sendTo(s, { title: "DeSave", body: T(l, "Powiadomienia działają ✓ Przypomnimy o płatnościach.", "Сповіщення працюють ✓ Нагадаємо про оплати.", "Notifications work ✓ We'll remind you about payments."), url: "/", tag: "desave-test" }, cfg).catch(() => 0);
+        const st = await sendTo(s, { title: T(l, "Powiadomienia działają ✓", "Сповіщення працюють ✓", "Notifications work ✓"), body: T(l, "Przypomnimy o płatnościach przed terminem.", "Нагадаємо про оплати перед датою списання.", "We'll remind you before each payment."), url: "/", tag: "desave-test" }, cfg).catch(() => 0);
         if (st >= 200 && st < 300) ok++;
       }
       return json({ phones: subs?.length ?? 0, sent: ok });

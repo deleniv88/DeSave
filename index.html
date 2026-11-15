@@ -1660,7 +1660,7 @@ const SYNC=(function(){
     await pull();
   }
   const localOf=id=>id?localCat(id):"";
-  return {get on(){return on},get email(){return user&&user.email},get expIds(){return expIds},get inbox(){return inbox},pull,push,schedule,login,logout,boot,L,confirm,dropInbox,readReceipt,saveReceipt,localOf};
+  return {get on(){return on},get email(){return user&&user.email},get expIds(){return expIds},get inbox(){return inbox},pull,push,schedule,login,logout,boot,L,confirm,dropInbox,readReceipt,saveReceipt,localOf,client,get uid(){return user&&user.id},get url(){return URL_}};
 })();
 const _save=save;
 save=function(){_save();if(SYNC.on)SYNC.schedule()};
@@ -1707,6 +1707,60 @@ openProfile=function(scroll){
   const b1=box.querySelector("#acIn");if(b1)b1.addEventListener("click",openAccount);
   const b2=box.querySelector("#acSync");if(b2)b2.addEventListener("click",async()=>{await SYNC.push();await SYNC.pull();toast(L("Dane aktualne","Дані актуальні","Up to date"))});
   const b3=box.querySelector("#acOut");if(b3)b3.addEventListener("click",async()=>{await SYNC.logout();closeSheet();render();toast(L("Wylogowano","Ви вийшли","Signed out"))});
+};
+
+/* Push reminders: the phone subscribes, the desave-push function sends reminders before each payment */
+const PUSH=(function(){
+  const L=(a,b,c)=>SYNC.L(a,b,c);
+  const ok=()=>"serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window;
+  const ios=()=>/iphone|ipad|ipod/i.test(navigator.userAgent);
+  const standalone=()=>window.navigator.standalone===true||(window.matchMedia&&matchMedia("(display-mode: standalone)").matches);
+  const b64=s=>{const p="=".repeat((4-s.length%4)%4),r=atob((s+p).replace(/-/g,"+").replace(/_/g,"/"));return Uint8Array.from(r,c=>c.charCodeAt(0))};
+  const fn=q=>SYNC.url+"/functions/v1/desave-push?"+q;
+  async function current(){if(!ok())return null;const r=await navigator.serviceWorker.getRegistration();return r?r.pushManager.getSubscription():null}
+  async function token(){const sb=await SYNC.client();const {data}=await sb.auth.getSession();return data&&data.session&&data.session.access_token}
+  async function test(){const r=await fetch(fn("mode=test"),{method:"POST",headers:{Authorization:"Bearer "+(await token()),"Content-Type":"application/json"},body:"{}"});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||("HTTP "+r.status));return d}
+  async function on(){
+    const perm=await Notification.requestPermission(); // first, while the tap still counts (iOS)
+    if(perm!=="granted")throw new Error(L("Brak zgody na powiadomienia. Włącz je w Ustawieniach iPhone → DeSave.","Немає дозволу на сповіщення. Увімкни їх у Параметрах iPhone → DeSave.","Notifications are not allowed. Turn them on in iPhone Settings → DeSave."));
+    const kr=await fetch(fn("mode=key"));const kd=await kr.json().catch(()=>({}));if(!kd.key)throw new Error(kd.error||L("Serwer powiadomień nie jest gotowy","Сервер сповіщень ще не готовий","Push server is not ready"));
+    const reg=await navigator.serviceWorker.ready;let sub=await reg.pushManager.getSubscription();
+    if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64(kd.key)});
+    const j=sub.toJSON(),sb=await SYNC.client();
+    const {error}=await sb.from("push_subscriptions").upsert({user_id:SYNC.uid,endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth,lang:S.lang||"pl"},{onConflict:"endpoint"});
+    if(error)throw new Error(/push_subscriptions/.test(error.message)?L("Uruchom desave-push.sql w Supabase","Запусти desave-push.sql у Supabase","Run desave-push.sql in Supabase"):error.message);
+    try{await test()}catch(_){}
+  }
+  async function off(){const sub=await current();if(!sub)return;const ep=sub.endpoint;await sub.unsubscribe().catch(()=>{});try{const sb=await SYNC.client();await sb.from("push_subscriptions").delete().eq("endpoint",ep)}catch(_){}}
+  async function row(box){
+    const set=(html)=>{box.innerHTML=html};
+    const head=`<div><b>${L("Przypomnienia push","Пуш-нагадування","Push reminders")}</b>`;
+    if(!SYNC.on){set(`<div class="setrow">${head}<p>${L("Zaloguj się, aby dostawać przypomnienia o płatnościach","Увійди, щоб отримувати нагадування про оплати","Sign in to get payment reminders")}</p></div></div>`);return}
+    if(ios()&&!standalone()){set(`<div class="setrow">${head}<p>${L("Na iPhonie działają tylko w aplikacji z ekranu głównego: Udostępnij → Do ekranu początkowego, potem otwórz DeSave z ikony.","На iPhone працюють лише в застосунку з головного екрана: Поділитися → На початковий екран, потім відкрий DeSave з іконки.","On iPhone they work only in the Home Screen app: Share → Add to Home Screen, then open DeSave from the icon.")}</p></div></div>`);return}
+    if(!ok()){set(`<div class="setrow">${head}<p>${L("Ta przeglądarka nie obsługuje powiadomień","Цей браузер не підтримує сповіщення","This browser doesn't support notifications")}</p></div></div>`);return}
+    const sub=await current().catch(()=>null);
+    const denied=Notification.permission==="denied";
+    set(`<div class="setrow">${head}<p>${sub?L("Włączone. Przypomnimy tyle dni przed płatnością, ile ustawisz w „Przypomnij” przy każdej płatności.","Увімкнено. Нагадаємо за стільки днів до оплати, скільки вказано в «Нагадати» біля кожного платежу.","On. We remind you as many days before each payment as set in its “Remind” field.")
+      :denied?(ios()?L("Zablokowane. Włącz w Ustawieniach iPhone → Powiadomienia → DeSave.","Заблоковано. Увімкни в Параметрах iPhone → Сповіщення → DeSave.","Blocked. Allow them in iPhone Settings → Notifications → DeSave."):L("Zablokowane. Zezwól na powiadomienia w ustawieniach strony.","Заблоковано. Дозволь сповіщення в налаштуваннях сайту.","Blocked. Allow notifications in the site settings."))
+      :L("Powiadomienie przed czynszem, kredytem czy subskrypcją","Сповіщення перед орендою, кредитом чи підпискою","A notification before rent, loans or subscriptions")}</p><p class="hint" id="pushMsg" role="status" style="margin:4px 0 0"></p></div>
+      ${sub?`<span style="display:flex;gap:6px;flex:none;white-space:nowrap"><button type="button" class="btn soft small" id="pushTest">${L("Test","Тест","Test")}</button><button type="button" class="btn soft small" id="pushOff">${L("Wyłącz","Вимкнути","Turn off")}</button></span>`
+      :denied?"":`<button type="button" class="btn primary small" id="pushOn">${L("Włącz","Увімкнути","Turn on")}</button>`}</div>`);
+    const msg=box.querySelector("#pushMsg"),say=(t,bad)=>{msg.style.color=bad?"var(--crit)":"var(--good)";msg.textContent=t};
+    const b1=box.querySelector("#pushOn");if(b1)b1.addEventListener("click",async()=>{b1.disabled=true;try{await on();track("push_on");await row(box);toast(L("Powiadomienia włączone","Сповіщення увімкнено","Notifications on"))}catch(e){say((e&&e.message)||String(e),true);b1.disabled=false}});
+    const b2=box.querySelector("#pushTest");if(b2)b2.addEventListener("click",async()=>{b2.disabled=true;try{const d=await test();say(d.sent?L("Wysłano — powinno przyjść za chwilę","Надіслано — має прийти за мить","Sent — it should arrive in a moment"):L("Nie udało się wysłać. Wyłącz i włącz ponownie.","Не вдалося надіслати. Вимкни й увімкни знову.","Couldn't send. Turn off and on again."),!d.sent)}catch(e){say((e&&e.message)||String(e),true)}b2.disabled=false});
+    const b3=box.querySelector("#pushOff");if(b3)b3.addEventListener("click",async()=>{b3.disabled=true;await off();await row(box)});
+  }
+  return {row,off};
+})();
+const _openProfileP=openProfile;
+openProfile=function(scroll){
+  _openProfileP(scroll);
+  const sh=root.querySelector(".sheet");if(!sh)return;
+  const acc=(sh.querySelector("#acOut")||sh.querySelector("#acIn"));const after=acc&&acc.closest("section");if(!after)return;
+  const box=document.createElement("section");box.className="card glass";box.style.cssText="padding-block:4px;margin-bottom:6px";
+  after.insertAdjacentElement("afterend",box);PUSH.row(box);
+  const out=sh.querySelector("#acOut");if(out)out.addEventListener("click",async ev=>{ // stop reminders on this phone before signing out
+    ev.stopImmediatePropagation();out.disabled=true;await PUSH.off().catch(()=>{});await SYNC.logout();closeSheet();render();toast(SYNC.L("Wylogowano","Ви вийшли","Signed out"))},true);
 };
 
 /* Inbox (Apple Pay / receipts to review) and receipt scan on the phone */

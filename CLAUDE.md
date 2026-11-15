@@ -42,8 +42,13 @@ PWA for tracking all recurring household payments (rent, utilities, phone, car i
 - Edge functions (Deno, `supabase/functions`): `desave-ai` (JWT; `mode:"receipt"` reads a photo with Groq Qwen 3.8 27B (`qwen/qwen3.8-27b`) and returns groups per category; `mode:"categorize"`), `desave-ingest` (deploy with `--no-verify-jwt`; Shortcut POSTs `amount`, `merchant`, `card` with `?token=`; saves a pending expense, category from merchant_rules or Groq gpt-oss-20b). Shared helpers in `_shared/ai.ts`; secret `GROQ_KEY` (same as the DeFin bot); models overridable with `GROQ_VISION_MODEL` / `GROQ_TEXT_MODEL`.
 - Receipt scan: web "Dodaj → Skanuj paragon", phone button in the new-expense sheet (signed in only). Image is shrunk to 1600 px JPEG before upload.
 
+## Push reminders
+- SQL `supabase/desave-push.sql`: `push_subscriptions` (one row per phone, RLS own), `push_log` (recurring_id + due, so each date is reminded once), `push_config` (VAPID keys + `cron_key`, no policies = service role only), pg_cron job `desave-push` daily 08:00 UTC calling the function via pg_net.
+- Edge function `desave-push` (deploy `--no-verify-jwt`): `?mode=key` returns the public key (keys are generated on first call), `?mode=test` (user JWT) sends a test, `?key=<cron_key>` runs the daily check (`&dry=1` previews). Due date = `next_date` anchor or `day`/`month`/`every_months`; sent when days left ≤ `remind` (trial: ≥3, `remind<0` = off); one combined push per user. Uses `npm:web-push` only to build the encrypted request, sent with fetch; 404/410 removes the subscription.
+- Phone: Profile → "Пуш-нагадування" (signed in only). On iPhone works only from the Home Screen app (iOS 16.4+). `sw.js` shows the notification and focuses the app on tap. Sign-out unsubscribes this phone first.
+
 ## Next stage (not done)
-Supabase auth (Google + email magic link; Apple when native) with RLS per household, sync, shared list with partner, push reminders.
+Supabase auth (Google + email magic link; Apple when native) with RLS per household, shared list with partner.
 
 ## Owner
 Andrii Deleniv · deweb.studio

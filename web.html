@@ -73,6 +73,19 @@ svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .pill button{all:unset;cursor:pointer;padding:7px 10px;border-radius:10px;font-weight:700;color:var(--ink-2);display:flex;align-items:center}
 .pill button:hover{background:var(--card-2);color:var(--ink)}
 .pill button.on{background:var(--tint);color:var(--b)}
+.mp-wrap{position:relative;display:flex}
+.mp-btn{display:inline-flex;align-items:center;justify-content:center;border:0;background:none;cursor:pointer;border-radius:10px}
+.mp-btn:hover{background:var(--card-2)}
+.mp{position:absolute;top:calc(100% + 10px);left:50%;transform:translateX(-50%);width:288px;background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:0 20px 50px rgba(20,24,60,.18);padding:12px;z-index:60}
+.mp-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}.mp-h b{font-family:var(--f-display);font-size:18px;font-variant-numeric:tabular-nums}
+.mp-h .ib[disabled]{opacity:.3;cursor:default}
+.mp-g{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.mp-g button{display:flex;justify-content:center;align-items:center;text-align:center;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:10px 0;font:inherit;font-weight:600;color:var(--ink);cursor:pointer}
+.mp-g button:hover:not([disabled]){border-color:var(--b)}
+.mp-g button.now{border-color:var(--b)}
+.mp-g button.on{background:var(--b);border-color:var(--b);color:#fff}
+.mp-g button[disabled]{opacity:.35;cursor:default}
+.mp-today{margin-top:10px;width:100%;border:0;background:var(--card-2);border-radius:12px;padding:9px;font:inherit;font-weight:600;color:var(--ink);cursor:pointer}
 .pill .mon{font-family:var(--f-display);font-weight:700;font-size:17px;min-width:132px;text-align:center;color:var(--ink);padding:0 4px}
 .btn{border:0;border-radius:14px;padding:11px 16px;font-weight:700;display:inline-flex;align-items:center;gap:8px;background:var(--card);color:var(--ink);border:1px solid var(--line)}
 .btn:hover{border-color:var(--line-2)}
@@ -199,6 +212,7 @@ tr:hover .rowact,.rowact:focus-within{opacity:1}
 .yc .yh b{font-family:var(--f-display);font-size:25px}
 .yl{display:flex;justify-content:space-between;padding:6px 0;font-size:15.5px;color:var(--ink-2);gap:10px}
 .yl .n{color:var(--ink);font-weight:700}
+.yl.sub2 span:first-child{padding-left:14px;color:var(--ink-3)}.yl.sub2 .n{color:var(--ink-2);font-weight:600}
 .yl.sep{border-top:1px solid var(--line);margin-top:6px;padding-top:10px}
 
 /* heat */
@@ -464,7 +478,7 @@ function seed(){
 function priceAt(r,date){const h=(r.hist||[]).slice().sort((a,b)=>a.to<b.to?-1:1);for(const x of h){if(date<x.to)return x.a}return r.amount}
 
 let BYDAY=true;try{BYDAY=localStorage.getItem("desave-web-byday")!=="0"}catch(_){}
-const V={page:"overview",y:TY,m:TM,fl:{q:"",cat:"",kind:"all"},fi:{q:"",cat:""},an:{mode:"exp",per:"m",y:TY},flow:"all",calSel:TD,addOpen:false};
+const V={page:"overview",y:TY,m:TM,fl:{q:"",cat:"",kind:"all"},fi:{q:"",cat:""},an:{mode:"exp",per:"m",y:TY,who:"all"},flow:"all",calSel:TD,addOpen:false};
 try{const h=location.hash.slice(1);if(["overview","income","expenses","subs","calendar","analysis","cats","settings"].includes(h))V.page=h}catch(e){}
 /* ============ backend (DeFin Supabase) ============ */
 const SB_URL="https://kaiishbdzmpeojnverve.supabase.co",SB_KEY="sb_publishable_rEzAtghOxEwpVROUvSlz7Q_v4YmL7b9";
@@ -1209,8 +1223,10 @@ function pAnalysis(){
     <div class="seg">${modes.map(([k,l])=>`<button class="${A.mode===k?"on":""}" data-act="an-mode" data-v="${k}">${l}</button>`).join("")}</div>
     <div class="seg">${[["m",t("Miesiąc","Місяць")],["y",t("Rok","Рік")]].map(([k,l])=>`<button class="${A.per===k?"on":""}" data-act="an-per" data-v="${k}">${l}</button>`).join("")}</div>
     <span class="note" style="margin-left:auto">${A.per==="m"?cap(MON[LANG][V.m])+" "+V.y+(isCur(V.y,V.m)?" · "+t("porównujemy te same dni","порівнюємо ті самі дні"):""):t("Rok","Рік")+" "+A.y}</span>
+    ${A.mode==="inc"&&S.partner?`<div class="seg" role="group" aria-label="${t("Czyje dochody","Чиї доходи")}">${[["all",t("Razem","Разом")],["me",t("Moje","Мої")],["partner",esc(S.partner.name)]].map(([k,l])=>`<button class="${(A.who||"all")===k?"on":""}" data-act="an-who" data-v="${k}">${l}</button>`).join("")}</div>`:""}
     ${A.per==="y"?`<div class="pill"><button data-act="an-y" data-v="-1" aria-label="prev">${ic("left")}</button><span class="mon" style="min-width:60px">${A.y}</span><button data-act="an-y" data-v="1" aria-label="next">${ic("right")}</button></div>`:""}</div>`;
-  const pickL=list=>A.mode==="inc"?list.filter(x=>x.type==="income"):A.mode==="sub"?list.filter(x=>kindOf(x)==="sub"):list.filter(x=>x.type==="expense");
+  const whoOk=x=>!S.partner||!A.who||A.who==="all"||(A.who==="partner")===(x.payer==="partner");
+  const pickL=list=>A.mode==="inc"?list.filter(x=>x.type==="income"&&whoOk(x)):A.mode==="sub"?list.filter(x=>kindOf(x)==="sub"):list.filter(x=>x.type==="expense");
   const val=(y,m,upto)=>sum(pickL(txM(y,m,upto)));
   const goodUp=A.mode==="inc";
   if(A.per==="m"){
@@ -1221,20 +1237,20 @@ function pAnalysis(){
     const groups=A.mode==="sub"?(()=>{const mp={};list.forEach(x=>{const r=rec(x.rec);mp[r.id]=(mp[r.id]||0)+x.amount});return Object.entries(mp).map(([id,v])=>{const r=rec(id);return {c:{id,name:r.name,emoji:cat(r.cat).emoji,color:cat(r.cat).color},v}}).sort((a,b)=>b.v-a.v)})():byCat(list,true);
     const pgroups=A.mode==="sub"?(()=>{const mp={};plist.forEach(x=>{mp[x.rec]=(mp[x.rec]||0)+x.amount});return Object.entries(mp).map(([id,v])=>({c:{id},v}))})():byCat(plist,true);
     const s=stats(y,m);
-    const label=A.mode==="inc"?t("Dochody","Доходи"):A.mode==="sub"?t("Subskrypcje","Підписки"):t("Wydatki","Витрати");
+    const label=A.mode==="inc"?(A.who==="me"&&S.partner?t("Moje dochody","Мої доходи"):A.who==="partner"&&S.partner?t("Dochody: ","Доходи: ")+S.partner.name:t("Dochody","Доходи")):A.mode==="sub"?t("Subskrypcje","Підписки"):t("Wydatki","Витрати");
     const color=A.mode==="inc"?"var(--c-inc)":A.mode==="sub"?"var(--c-sub)":"var(--c-bill)";
     return `<div class="grid">${head}
-      ${kpi(label+" · "+MON[LANG][m],money(v),"","analysis",A.mode==="inc"?"g":A.mode==="sub"?"v":"b")}
+      ${kpi(label+" · "+MON[LANG][m],money(v),A.mode==="inc"&&S.partner&&(A.who||"all")==="all"?(()=>{const all=txM(y,m).filter(x=>x.type==="income");const mine=sum(all.filter(x=>x.payer!=="partner")),pt=sum(all.filter(x=>x.payer==="partner"));return `${t("moje","мої")} <b>${zl(mine,0)}</b> · ${esc(S.partner.name)} <b>${zl(pt,0)}</b>`})():"","analysis",A.mode==="inc"?"g":A.mode==="sub"?"v":"b")}
       ${kpi(t("vs poprzedni miesiąc","vs минулий місяць"),money(v-vp),delta(v,vp,goodUp)+" "+(cur?t("te same dni","ті самі дні"):cap(MON[LANG][pm.m])),"clock","w")}
       ${kpi(t("vs rok temu","vs рік тому"),money(v-vy),delta(v,vy,goodUp)+" "+cap(MON[LANG][m])+" "+(y-1),"calendar","w")}
       ${A.mode==="exp"?kpi(t("Podział","Розподіл"),`<div class="split" style="margin:8px 0 0">${[["var(--c-bill)",s.bill],["var(--c-sub)",s.sub],["var(--c-var)",s.vr]].map(([c,q])=>q>0?`<i style="flex:${q};background:${c}"></i>`:"").join("")}</div>`,`${t("cykliczne","циклічні")} ${Math.round(s.bill/Math.max(s.exp,1)*100)}% · ${t("subskr.","підп.")} ${Math.round(s.sub/Math.max(s.exp,1)*100)}% · ${t("zmienne","змінні")} ${Math.round(s.vr/Math.max(s.exp,1)*100)}%`,"cats","b"):A.mode==="sub"?kpi(t("Udział w wydatkach","Частка у витратах"),Math.round(s.sub/Math.max(s.exp,1)*100)+"%",t("wszystkich wydatków miesiąca","усіх витрат місяця"),"cats","v"):kpi(t("Czysty dochód","Чистий дохід"),money(s.net),t("bez ZUS/PIT","без ZUS/PIT"),"wallet","g")}
-      <div class="card c7"><div class="ch"><div class="grow"><h3>${t("Ostatnie 12 miesięcy","Останні 12 місяців")}</h3><div class="sub">${label}</div></div></div>${bars(l12.map(p=>cap(MS[LANG][p.m])),[{color,vals:l12.map(p=>p.v)}],11,"bar-month")}</div>
+      <div class="card c7"><div class="ch"><div class="grow"><h3>${t("Ostatnie 12 miesięcy","Останні 12 місяців")}</h3><div class="sub">${label}</div></div></div>${A.mode==="inc"&&S.partner&&(A.who||"all")==="all"?bars(l12.map(p=>cap(MS[LANG][p.m])),[{color:"var(--c-inc)",vals:last12(y,m,(yy,mm)=>sum(txM(yy,mm).filter(x=>x.type==="income"&&x.payer!=="partner"))).map(p=>p.v)},{color:"var(--c-inc-2)",vals:last12(y,m,(yy,mm)=>sum(txM(yy,mm).filter(x=>x.type==="income"&&x.payer==="partner"))).map(p=>p.v)}],11,"bar-month")+`<div class="legend" style="margin-top:8px"><span><i style="background:var(--c-inc)"></i>${t("Moje","Мої")}</span><span><i style="background:var(--c-inc-2)"></i>${esc(S.partner.name)}</span></div>`:bars(l12.map(p=>cap(MS[LANG][p.m])),[{color,vals:l12.map(p=>p.v)}],11,"bar-month")}</div>
       <div class="card c5"><div class="ch"><div class="grow"><h3>${A.mode==="sub"?t("Subskrypcje","Підписки"):t("Kategorie","Категорії")}</h3><div class="sub">${t("zmiana vs poprzedni miesiąc","зміна vs минулий місяць")}</div></div></div>
         <div class="donutwrap">${donut(groups.slice(0,7).map(g=>({name:cn(g.c),v:g.v,color:g.c.color})),v,t("razem","разом"))}${catList(groups.slice(0,6),pgroups,v,goodUp)}</div></div>
     </div>`;
   }
   // year view
-  const years=[A.y-2,A.y-1,A.y].map(y=>{let inc=0,exp=0,tax=0,mine=0,sb=0;for(let m=0;m<12;m++){const s=stats(y,m);inc+=s.inc;exp+=s.exp;tax+=s.tax;mine+=s.incMine;sb+=s.sub}return {y,inc,exp,tax,net:mine-tax,saved:inc-exp,sb,n:y===TY?TM+1:12}});
+  const years=[A.y-2,A.y-1,A.y].map(y=>{let inc=0,exp=0,tax=0,mine=0,pt=0,sb=0;for(let m=0;m<12;m++){const s=stats(y,m);inc+=s.inc;exp+=s.exp;tax+=s.tax;mine+=s.incMine;pt+=s.incPartner;sb+=s.sub}return {y,inc,mine,pt,exp,tax,net:mine-tax,saved:inc-exp,sb,n:y===TY?TM+1:12}});
   const rowsSrc=(()=>{const mp={};for(let m=0;m<12;m++){pickL(txM(A.y,m)).forEach(x=>{const key=A.mode==="sub"?x.rec:top(x.cat).id;mp[key]=mp[key]||Array(12).fill(0);mp[key][m]+=x.amount})}
     return Object.entries(mp).map(([id,vals])=>({name:A.mode==="sub"?rec(id).name:cn(cat(id)),emoji:A.mode==="sub"?cat(rec(id).cat).emoji:cat(id).emoji,vals,tot:vals.reduce((a,b)=>a+b,0)})).sort((a,b)=>b.tot-a.tot)})();
   const mmax=Math.max(1,...rowsSrc.flatMap(r=>r.vals));const nM=A.y===TY?TM+1:12;const hc=A.mode==="inc"?"var(--c-inc)":A.mode==="sub"?"var(--c-sub)":"var(--c-bill)";
@@ -1242,7 +1258,8 @@ function pAnalysis(){
     <tfoot><tr><td>${t("Razem w miesiącu","Разом за місяць")}</td>${Array.from({length:nM},(_,m)=>`<td>${fmt(sum(rowsSrc,r=>r.vals[m]),0)}</td>`).join("")}<td>${fmt(sum(rowsSrc,r=>r.tot),0)}</td></tr></tfoot></table></div>`;
   return `<div class="grid">${head}
     ${years.map(Y=>`<div class="card yc c4 ${Y.y===TY?"cur":""}"><div class="yh"><b>${Y.y}</b>${Y.y===TY?`<span class="tag bill">${t("bieżący","поточний")} · ${Y.n} ${t("mies.","міс.")}</span>`:""}</div>
-      <div class="yl"><span>${t("Dochody","Доходи")}</span><span class="n" style="color:var(--good)">${zl(Y.inc,0)}</span></div>
+      <div class="yl"><span>${S.partner?t("Dochody razem","Доходи разом"):t("Dochody","Доходи")}</span><span class="n" style="color:var(--good)">${zl(Y.inc,0)}</span></div>
+      ${S.partner?`<div class="yl sub2"><span>${t("moje","мої")}</span><span class="n">${zl(Y.mine,0)}</span></div><div class="yl sub2"><span>${esc(S.partner.name)}</span><span class="n">${zl(Y.pt,0)}</span></div>`:""}
       <div class="yl"><span>${t("Wydatki","Витрати")}</span><span class="n">${zl(Y.exp,0)}</span></div>
       <div class="yl"><span>${t("w tym subskrypcje","з них підписки")}</span><span class="n">${zl(Y.sb,0)}</span></div>
       <div class="yl sep"><span>${t("Zaoszczędzono","Заощаджено")}</span><span class="n">${zl(Y.saved,0)}</span></div>
@@ -1351,10 +1368,16 @@ function renderShell(){
   $("#me").innerHTML=`<span class="ava">${esc(S.me.name.charAt(0))}</span><div><b>${esc(S.me.name)}</b><span>${S.partner?t("z ","з ")+esc(S.partner.name):t("konto osobiste","особистий акаунт")}</span></div>`;
 }
 function curTheme(){const a=document.documentElement.getAttribute("data-theme");if(a==="dark"||a==="light")return a;return window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"}
+/* month + year picker under the month pill */
+function mpPop(){const y=V.mp;
+  return `<div class="mp" role="dialog" aria-label="${t("Wybierz miesiąc","Обрати місяць")}">
+   <div class="mp-h"><button type="button" class="ib" data-act="mp-y" data-v="-1" aria-label="${t("Poprzedni rok","Попередній рік")}">${ic("left")}</button><b>${y}</b><button type="button" class="ib" data-act="mp-y" data-v="1" aria-label="${t("Następny rok","Наступний рік")}" ${y>=TY?"disabled":""}>${ic("right")}</button></div>
+   <div class="mp-g">${MS[LANG].map((mn,m)=>{const fut=y>TY||(y===TY&&m>TM);const on=y===V.y&&m===V.m;return `<button type="button" class="${on?"on":""}${y===TY&&m===TM?" now":""}" data-act="mp-set" data-y="${y}" data-m="${m}" ${fut?"disabled":""}>${cap(mn)}</button>`}).join("")}</div>
+   ${isCur(V.y,V.m)?"":`<button type="button" class="mp-today" data-act="mp-set" data-y="${TY}" data-m="${TM}">${t("Bieżący miesiąc","Поточний місяць")}</button>`}</div>`}
 function renderTop(){
   const P=PAGES[V.page];const canNext=!(V.y===TY&&V.m===TM);
   $("#top").innerHTML=`<div class="ttl"><h1>${P.t()}</h1><p>${P.s()}</p></div><div class="tools">
-   <div class="pill"><button data-act="mon" data-v="-1" aria-label="${t("Poprzedni miesiąc","Попередній місяць")}">${ic("left")}</button><span class="mon">${monLabel(V.y,V.m)}</span><button data-act="mon" data-v="1" aria-label="${t("Następny miesiąc","Наступний місяць")}" ${canNext?"":'disabled style="opacity:.3;cursor:default"'}>${ic("right")}</button></div>
+   <div class="pill"><button data-act="mon" data-v="-1" aria-label="${t("Poprzedni miesiąc","Попередній місяць")}">${ic("left")}</button><div class="mp-wrap"><button type="button" class="mon mp-btn" data-act="mp-open" aria-haspopup="dialog" aria-expanded="${V.mp!=null}" title="${t("Wybierz miesiąc i rok","Обрати місяць і рік")}">${monLabel(V.y,V.m)}<svg class="i" viewBox="0 0 24 24" style="width:14px;height:14px;margin-left:6px;opacity:.55"><path d="M6 9l6 6 6-6"/></svg></button>${V.mp!=null?mpPop():""}</div><button data-act="mon" data-v="1" aria-label="${t("Następny miesiąc","Наступний місяць")}" ${canNext?"":'disabled style="opacity:.3;cursor:default"'}>${ic("right")}</button></div>
    <div class="pill" role="group" aria-label="${t("Motyw","Тема")}">${[["light","sun",t("Jasny","Світла")],["dark","moon",t("Ciemny","Темна")]].map(([k,i,l])=>`<button class="${curTheme()===k?"on":""}" data-act="theme" data-v="${k}" aria-label="${l}" title="${l}">${ic(i)}</button>`).join("")}</div>
    <div class="pill">${[["pl","PL"],["uk","UA"]].map(([k,l])=>`<button class="${LANG===k?"on":""}" data-act="lang" data-v="${k}">${l}</button>`).join("")}</div>
    ${MODE==="db"?`<div class="pill"><button data-act="reload" aria-label="${t("Odśwież dane","Оновити дані")}" title="${t("Odśwież dane","Оновити дані")}"><svg class="i" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></button></div>`:""}
@@ -1451,12 +1474,16 @@ document.addEventListener("click",e=>{
   }
   if(!S)return;
   const b=e.target.closest("[data-act]");
+  if(V.mp!=null&&!e.target.closest(".mp-wrap")){V.mp=null;renderTop()}
   if(!b){if(V.addOpen&&!e.target.closest(".addwrap")){V.addOpen=false;renderTop()}return}
   const a=b.dataset.act,d=b.dataset;
   if(a==="to-mobile"){try{localStorage.setItem("desave-prefer-mobile","1")}catch(_){}return}
   if(b.tagName!=="INPUT")e.preventDefault();
   switch(a){
    case"nav":V.page=d.p;V.addOpen=false;try{history.replaceState(null,"","#"+d.p)}catch(_){}render();window.scrollTo(0,0);break;
+   case"mp-open":V.mp=V.mp==null?V.y:null;renderTop();break;
+   case"mp-y":V.mp=Math.min(TY,V.mp+(+d.v));renderTop();break;
+   case"mp-set":{V.mp=null;V.y=+d.y;V.m=+d.m;V.calSel=isCur(V.y,V.m)?TD:1;if(V.an)V.an.y=V.y;render();break}
    case"mon":{const n=addM(V.y,V.m,+d.v);if(n.y>TY||(n.y===TY&&n.m>TM))return;V.y=n.y;V.m=n.m;V.calSel=isCur(n.y,n.m)?TD:1;render();break}
    case"bar-month":{const k=11-(+d.i);const n=addM(V.y,V.m,-k);V.y=n.y;V.m=n.m;render();break}
    case"lang":LANG=d.v;S.lang=LANG;render();W.settings({lang:LANG}).catch(()=>{});break;
@@ -1504,6 +1531,7 @@ document.addEventListener("click",e=>{
    case"theme":document.documentElement.setAttribute("data-theme",d.v);try{localStorage.setItem("desave-web-theme",d.v)}catch(_){}renderTop();break;
    case"fl-cat":V.fl.cat=V.fl.cat===d.id?"":d.id;V.fl.kind="all";render();{const o=$("#ops");o&&o.scrollIntoView({behavior:"smooth",block:"start"})}break;
    case"an-mode":V.an.mode=d.v;render();break;
+   case"an-who":V.an.who=d.v;render();break;
    case"an-per":V.an.per=d.v;V.an.y=V.y;render();break;
    case"an-y":{const ny=V.an.y+(+d.v);if(ny>TY||ny<TY-10)return;V.an.y=ny;render();break}
    case"cal-day":V.calSel=+d.d;render();break;
@@ -1528,7 +1556,7 @@ document.addEventListener("change",e=>{
   if(e.target.dataset&&e.target.dataset.name){const n=e.target.value.trim()||S.me.name;act(()=>W.name(n),t("Zapisano","Збережено"));return}
   const f=e.target.dataset&&e.target.dataset.f;if(f&&e.target.tagName==="SELECT"){const [o,k]=f.split(".");V[o][k]=e.target.value;render()}});
 $("#scrim").addEventListener("click",closeDrawer);
-document.addEventListener("keydown",e=>{if(e.key==="Escape"){if(F)closeDrawer();else if(V.addOpen){V.addOpen=false;renderTop()}}
+document.addEventListener("keydown",e=>{if(e.key==="Escape"){if(V.mp!=null){V.mp=null;renderTop()}else if(F)closeDrawer();else if(V.addOpen){V.addOpen=false;renderTop()}}
   if(e.key==="Enter"&&F&&e.target.tagName==="INPUT"){e.preventDefault();formSave()}});
 
 boot();
